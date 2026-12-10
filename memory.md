@@ -25,15 +25,14 @@ Last updated: 10 Dec 2026.
 - **PR #3** (Phase 2): own AI provider (ChatGPT Codex login or OpenAI-compatible), Store account import,
   copy-code buttons, All unread above Inbox with Mark all as read, Calendar and People removed,
   no usage meter or upgrade prompt.
-
-## Open pull requests
-
-- **PR #4** (`hoplite/sestos-75385d1c--phase1--phase2--pipeline`): releases on every `main` merge, the build
-  fails when only one of the two signing-certificate secrets is set, and a weekly upstream sync workflow that
-  opens a pull request (or an issue on a conflict). `.github/personal/README.md` explains all three.
-- **PR #5** (`hoplite/sestos-75385d1c--phase1--phase2--local-ai`): smart labels and the daily briefing through
-  the user's own AI provider. `CustomAiMailClassifier` asks the provider for JSON and imports the same
-  artifacts the server route produced, so labels and the briefing work without the add-on.
+- **PR #4** (pipeline): every `main` merge also publishes a release with the installer zip
+  (https://github.com/Mohamed010hosen/Wino-Mail/releases), the build fails when only one of the two
+  signing-certificate secrets is set, and `sync-upstream.yml` opens a weekly upstream pull request (or an
+  issue on a conflict). `.github/personal/README.md` explains all three.
+- **PR #5** (local AI): smart labels and the daily briefing through the user's own AI provider.
+  `CustomAiMailClassifier` asks the provider for JSON and imports the same artifacts the server route
+  produced, so labels and the briefing work without the add-on. Needs *semantic indexing* and *automatic
+  indexing* on per account. The release for it is v2.2.19.18.
 
 ## Decisions that must not be undone
 
