@@ -115,7 +115,7 @@ public partial class ImapSynchronizer : WinoSynchronizer<ImapRequest, ImapMessag
     private bool _idleChangePending;
     private int _lastIdleInboxCount = -1;
     private DateTime _lastIdleSyncRequestUtc = DateTime.MinValue;
-    private readonly TimeSpan _idleSyncDebounceWindow = TimeSpan.FromSeconds(15);
+    private readonly TimeSpan _idleSyncDebounceWindow = TimeSpan.FromSeconds(3);
     private ImapIdleStatus _idleStatus = ImapIdleStatus.NeverStarted;
     private string? _idleExitReason;
     private Exception? _idleExitException;

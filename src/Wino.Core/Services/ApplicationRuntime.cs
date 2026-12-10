@@ -28,7 +28,7 @@ public sealed class ApplicationRuntime : IApplicationRuntime,
     IRecipient<AccountCreatedMessage>, IRecipient<AccountRemovedMessage>, IRecipient<AccountUpdatedMessage>,
     IRecipient<AccountSetupInProgressMessage>, IAsyncDisposable
 {
-    private const int InboxSyncsPerFullSync = 20;
+    private const int InboxSyncsPerFullSync = 5;
     private static readonly TimeSpan QuotaDueCheckInterval = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan InboxRerunPollInterval = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan InboxRerunWaitLimit = TimeSpan.FromMinutes(2);

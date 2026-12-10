@@ -28,6 +28,7 @@ namespace Wino.Mail.Controls.IntelligenceHeader;
 [TemplatePart(Name = PartHeaderIconName, Type = typeof(FontIcon))]
 [TemplatePart(Name = PartHeaderActionsPresenterName, Type = typeof(ContentPresenter))]
 [TemplatePart(Name = PartIntelligenceBodyName, Type = typeof(FrameworkElement))]
+[TemplatePart(Name = PartChipRailName, Type = typeof(FrameworkElement))]
 [TemplatePart(Name = PartBodyContentPresenterName, Type = typeof(ContentPresenter))]
 [TemplatePart(Name = PartIntelligenceTileBarName, Type = typeof(WinoMailIntelligenceTileBar))]
 [TemplatePart(Name = PartFactsPanelName, Type = typeof(FrameworkElement))]
@@ -114,6 +115,7 @@ public sealed partial class WinoIntelligenceHeader
     private const string PartHeaderIconName = "PART_HeaderIcon";
     private const string PartHeaderActionsPresenterName = "PART_HeaderActionsPresenter";
     private const string PartIntelligenceBodyName = "PART_IntelligenceBody";
+    private const string PartChipRailName = "PART_ChipRail";
     private const string PartBodyContentPresenterName = "PART_BodyContentPresenter";
     private const string PartIntelligenceTileBarName = "PART_IntelligenceTileBar";
     private const string PartFactsPanelName = "PART_FactsPanel";

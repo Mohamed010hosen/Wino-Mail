@@ -61,13 +61,8 @@ public abstract partial class AccountManagementPageViewModelBase : CoreBaseViewM
 
     public int FREE_ACCOUNT_COUNT { get; } = Constants.FreeAccountLimit;
 
-    // Debug builds hold lab accounts next to real ones, so they never block account creation.
-    // The usage meter and purchase UI keep working so they can still be tested.
-#if DEBUG
+    // Personal build: the free account limit is never enforced.
     private const bool IsFreeAccountLimitEnforced = false;
-#else
-    private const bool IsFreeAccountLimitEnforced = true;
-#endif
 
     protected IDialogServiceBase DialogService { get; }
     protected INavigationService NavigationService { get; }

@@ -30,6 +30,7 @@ using Wino.Core.Services;
 using Wino.Mail.ViewModels.Data;
 using Wino.Mail.ViewModels.Requests;
 using Wino.Core.Domain.Messaging.Client.Accounts;
+using Wino.Core.Domain.Messaging.Client.Mails;
 using Wino.Core.Domain.Messaging.Client.Navigation;
 using Wino.Core.Domain.Messaging.Client.Shell;
 using Wino.Core.Domain.Messaging.Server;
@@ -2626,7 +2627,20 @@ public partial class MailAppShellViewModel : MailBaseViewModel,
         => OnNavigatedFrom(NavigationMode.New, null!);
 
     public Task OnMenuItemInvokedAsync(IMenuItem menuItem)
-        => MenuItemInvokedOrSelectedAsync(menuItem);
+    {
+        // Re-clicking the already selected folder while a message is open closes the reader and returns to the list.
+        if (menuItem is IBaseFolderMenuItem &&
+            ReferenceEquals(SelectedMenuItem, menuItem) &&
+            StatePersistenceService.IsReadingMail)
+        {
+            StatePersistenceService.IsReadingMail = false;
+            Messenger.Send(new ClearMailSelectionsRequested());
+            Messenger.Send(new DisposeRenderingFrameRequested());
+            return Task.CompletedTask;
+        }
+
+        return MenuItemInvokedOrSelectedAsync(menuItem);
+    }
 
     public Task OnMenuSelectionChangedAsync(IMenuItem menuItem)
         => menuItem == null ? Task.CompletedTask : MenuItemInvokedOrSelectedAsync(menuItem);

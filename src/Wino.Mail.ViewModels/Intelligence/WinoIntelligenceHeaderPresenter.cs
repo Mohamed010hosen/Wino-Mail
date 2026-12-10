@@ -632,7 +632,6 @@ public sealed partial class WinoIntelligenceHeaderPresenter : ObservableObject, 
             ? null
             : SelectedSourceLanguage;
         var targetLanguage = SelectedTargetLanguage;
-        _preferencesService.AiDefaultTranslationLanguageCode = targetLanguage;
         WinoIntelligenceOperationResult<MailTranslationResult> result;
         try
         {
