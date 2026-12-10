@@ -25,7 +25,12 @@ public sealed record AppModeVisibility(
 
     public static readonly AppModeVisibility MailOnly = new(new[] { WinoApplicationMode.Mail }, new[] { WinoApplicationMode.Mail });
 
-    public static readonly AppModeVisibility All = new(SwitchableModes, SwitchableModes);
+    // Personal build: Calendar and People are never offered. SwitchableModes keeps its order because the
+    // switcher controls index into it.
+    private static readonly WinoApplicationMode[] OfferedModes =
+        [.. SwitchableModes.Where(mode => mode is not (WinoApplicationMode.Calendar or WinoApplicationMode.Contacts))];
+
+    public static readonly AppModeVisibility All = new(OfferedModes, OfferedModes);
 
     public WinoApplicationMode FallbackMode => VisibleModes[0];
 
@@ -54,7 +59,7 @@ public sealed record AppModeVisibility(
         if (accounts == null || accounts.Count == 0)
             return MailOnly;
 
-        var available = SwitchableModes
+        var available = OfferedModes
             .Where(mode => accounts.Any(account => AppModeReadiness.IsModeEnabled(account, mode)))
             .ToList();
 

@@ -48,13 +48,17 @@ public static class MailFolderMenuBuilder
 
                 var blockItems = virtualFolders
                     .Where(entry => entry.Resolution.AccountIds.Any(memberIds.Contains))
-                    .Select(entry => new VirtualFolderMenuItem(entry.Definition, entry.Resolution, parentMenuItem))
+                    .Select(entry => (IMenuItem)new VirtualFolderMenuItem(entry.Definition, entry.Resolution, parentMenuItem))
                     .ToList();
 
-                if (separateVirtualFolderBlock && blockItems.Count > 0 && mergedItems.Count > 0 && !parentMergedFolders)
-                    mergedItems.Add(new SeperatorItem());
+                // Personal build: virtual folders (such as All unread) sit above Inbox.
+                if (blockItems.Count > 0)
+                {
+                    if (separateVirtualFolderBlock && mergedItems.Count > 0 && !parentMergedFolders)
+                        blockItems.Add(new SeperatorItem());
 
-                mergedItems.AddRange(blockItems);
+                    mergedItems.InsertRange(0, blockItems);
+                }
             }
 
             return mergedItems;
@@ -106,24 +110,20 @@ public static class MailFolderMenuBuilder
         if (layout.CategoriesFolder != null)
             items.Add(CreateFolderMenuItem(layout.CategoriesFolder, account, accountMenuItem));
 
+        // Personal build: the unplaced virtual folders (such as All unread) sit above Inbox.
         if (includeVirtualFolderBlock)
         {
-            var separated = !separateVirtualFolderBlock || items.Count == 0;
+            var topBlock = accountVirtualFolders
+                .Where(entry => entry.Definition.GetAccountState(account.Id) is not ({ IsHidden: true } or { IsInFolderList: true }))
+                .Select(entry => (IMenuItem)new VirtualFolderMenuItem(entry.Definition, entry.Resolution, accountMenuItem))
+                .ToList();
 
-            foreach (var entry in accountVirtualFolders)
+            if (topBlock.Count > 0)
             {
-                var state = entry.Definition.GetAccountState(account.Id);
+                if (separateVirtualFolderBlock && items.Count > 0)
+                    topBlock.Add(new SeperatorItem());
 
-                if (state is { IsHidden: true } or { IsInFolderList: true })
-                    continue;
-
-                if (!separated)
-                {
-                    items.Add(new SeperatorItem());
-                    separated = true;
-                }
-
-                items.Add(new VirtualFolderMenuItem(entry.Definition, entry.Resolution, accountMenuItem));
+                items.InsertRange(0, topBlock);
             }
         }
 

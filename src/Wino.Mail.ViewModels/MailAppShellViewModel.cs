@@ -2281,7 +2281,8 @@ public partial class MailAppShellViewModel : MailBaseViewModel,
 
         var virtualFolders = await LoadVirtualFoldersAsync().ConfigureAwait(false);
         var folders = await MailFolderMenuBuilder
-            .BuildAsync(_folderService, loadedAccountMenuItem, virtualFolders: virtualFolders)
+            .BuildAsync(_folderService, loadedAccountMenuItem, virtualFolders: virtualFolders,
+                separateVirtualFolderBlock: PlatformCapabilities.VirtualFolderBlockSeparatorItem)
             .ConfigureAwait(false);
 
         await ExecuteUIThread(() => MenuItems.ReplaceFolders(folders, keepExpansion: latestSelectedAccountMenuItem == loadedAccountMenuItem)).ConfigureAwait(false);

@@ -146,10 +146,20 @@
                         SelectedIndex="{x:Bind ViewModel.SelectedAiProviderIndex, Mode=TwoWay}" />
                     <controls:SettingsExpander.Items>
                         <controls:SettingsCard
-                            Description="{x:Bind domain:Translator.CustomAi_GeminiNote, Mode=OneTime}"
-                            Header="{x:Bind domain:Translator.CustomAi_ProviderGemini, Mode=OneTime}"
-                            Visibility="{x:Bind ViewModel.IsGeminiSelected, Mode=OneWay}">
-                            <HyperlinkButton Command="{x:Bind ViewModel.OpenGeminiKeyPageCommand}" Content="{x:Bind domain:Translator.CustomAi_GetGeminiKey, Mode=OneTime}" />
+                            Description="{x:Bind domain:Translator.CustomAi_ChatGptDescription, Mode=OneTime}"
+                            Header="{x:Bind ViewModel.ChatGptAccountText, Mode=OneWay}"
+                            Visibility="{x:Bind ViewModel.IsChatGptSelected, Mode=OneWay}">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button
+                                    Command="{x:Bind ViewModel.SignInWithChatGptCommand}"
+                                    Content="{x:Bind domain:Translator.CustomAi_ChatGptSignIn, Mode=OneTime}"
+                                    Style="{StaticResource AccentButtonStyle}"
+                                    Visibility="{x:Bind ViewModel.IsChatGptSignedOut, Mode=OneWay}" />
+                                <Button
+                                    Command="{x:Bind ViewModel.SignOutChatGptCommand}"
+                                    Content="{x:Bind domain:Translator.CustomAi_ChatGptSignOut, Mode=OneTime}"
+                                    Visibility="{x:Bind ViewModel.IsChatGptSignedIn, Mode=OneWay}" />
+                            </StackPanel>
                         </controls:SettingsCard>
                         <controls:SettingsCard
                             Description="{x:Bind domain:Translator.CustomAi_BaseUrlDescription, Mode=OneTime}"
@@ -162,24 +172,38 @@
                                 Text="{x:Bind ViewModel.CustomAiBaseUrlText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                         </controls:SettingsCard>
                         <controls:SettingsCard
+                            Description="{x:Bind domain:Translator.CustomAi_ApiKeyDescription, Mode=OneTime}"
+                            Header="{x:Bind domain:Translator.CustomAi_ApiKeyHeader, Mode=OneTime}"
+                            Visibility="{x:Bind ViewModel.IsOpenAICompatibleSelected, Mode=OneWay}">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <PasswordBox
+                                    MinWidth="300"
+                                    AutomationProperties.Name="{x:Bind domain:Translator.CustomAi_ApiKeyHeader, Mode=OneTime}"
+                                    Password="{x:Bind ViewModel.CustomAiApiKeyText, Mode=TwoWay}"
+                                    PlaceholderText="{x:Bind ViewModel.CustomAiKeyPlaceholder, Mode=OneWay}" />
+                                <Button Command="{x:Bind ViewModel.RemoveCustomAiKeyCommand}" Content="{x:Bind domain:Translator.CustomAi_RemoveKey, Mode=OneTime}" />
+                            </StackPanel>
+                        </controls:SettingsCard>
+                        <controls:SettingsCard
                             Description="{x:Bind domain:Translator.CustomAi_ModelDescription, Mode=OneTime}"
                             Header="{x:Bind domain:Translator.CustomAi_ModelHeader, Mode=OneTime}"
                             Visibility="{x:Bind ViewModel.IsCustomAiProviderSelected, Mode=OneWay}">
-                            <TextBox
-                                MinWidth="300"
-                                AutomationProperties.Name="{x:Bind domain:Translator.CustomAi_ModelHeader, Mode=OneTime}"
-                                PlaceholderText="{x:Bind ViewModel.CustomAiModelPlaceholder, Mode=OneWay}"
-                                Text="{x:Bind ViewModel.CustomAiModelText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                        </controls:SettingsCard>
-                        <controls:SettingsCard
-                            Description="{x:Bind domain:Translator.CustomAi_ApiKeyDescription, Mode=OneTime}"
-                            Header="{x:Bind domain:Translator.CustomAi_ApiKeyHeader, Mode=OneTime}"
-                            Visibility="{x:Bind ViewModel.IsCustomAiProviderSelected, Mode=OneWay}">
-                            <PasswordBox
-                                MinWidth="300"
-                                AutomationProperties.Name="{x:Bind domain:Translator.CustomAi_ApiKeyHeader, Mode=OneTime}"
-                                Password="{x:Bind ViewModel.CustomAiApiKeyText, Mode=TwoWay}"
-                                PlaceholderText="{x:Bind ViewModel.CustomAiKeyPlaceholder, Mode=OneWay}" />
+                            <StackPanel HorizontalAlignment="Right" Spacing="8">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <ComboBox
+                                        MinWidth="220"
+                                        AutomationProperties.Name="{x:Bind domain:Translator.CustomAi_ModelHeader, Mode=OneTime}"
+                                        ItemsSource="{x:Bind ViewModel.AvailableAiModels}"
+                                        PlaceholderText="{x:Bind domain:Translator.CustomAi_ModelPickerPlaceholder, Mode=OneTime}"
+                                        SelectedItem="{x:Bind ViewModel.SelectedAiModel, Mode=TwoWay}" />
+                                    <Button Command="{x:Bind ViewModel.LoadAiModelsCommand}" Content="{x:Bind domain:Translator.CustomAi_LoadModels, Mode=OneTime}" />
+                                </StackPanel>
+                                <TextBox
+                                    MinWidth="300"
+                                    AutomationProperties.Name="{x:Bind domain:Translator.CustomAi_ModelHeader, Mode=OneTime}"
+                                    PlaceholderText="{x:Bind ViewModel.CustomAiModelPlaceholder, Mode=OneWay}"
+                                    Text="{x:Bind ViewModel.CustomAiModelText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
                         </controls:SettingsCard>
                         <controls:SettingsCard Visibility="{x:Bind ViewModel.IsCustomAiProviderSelected, Mode=OneWay}">
                             <controls:SettingsCard.Description>
@@ -193,7 +217,6 @@
                                     Width="18"
                                     Height="18"
                                     IsActive="{x:Bind ViewModel.IsCustomAiBusy, Mode=OneWay}" />
-                                <Button Command="{x:Bind ViewModel.RemoveCustomAiKeyCommand}" Content="{x:Bind domain:Translator.CustomAi_RemoveKey, Mode=OneTime}" />
                                 <Button Command="{x:Bind ViewModel.TestCustomAiCommand}" Content="{x:Bind domain:Translator.CustomAi_Test, Mode=OneTime}" />
                                 <Button
                                     Command="{x:Bind ViewModel.SaveCustomAiCommand}"

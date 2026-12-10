@@ -715,9 +715,14 @@ public interface IPreferencesService : INotifyPropertyChanged
     string CustomAiBaseUrl { get; set; }
 
     /// <summary>
-    /// Setting: Model name for the custom provider. Empty uses the provider default.
+    /// Setting: Model name for the OpenAI-compatible provider. Empty uses the provider default.
     /// </summary>
     string CustomAiModel { get; set; }
+
+    /// <summary>
+    /// Setting: Model name for the ChatGPT account provider. Empty uses the provider default.
+    /// </summary>
+    string ChatGptModel { get; set; }
 
     #endregion
 

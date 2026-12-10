@@ -1375,7 +1375,7 @@ public partial class PreferencesService(IConfigurationService configurationServi
 
     public bool IsWinoAccountButtonHidden
     {
-        get => _configurationService.Get(nameof(IsWinoAccountButtonHidden), false);
+        get => _configurationService.Get(nameof(IsWinoAccountButtonHidden), true);
         set => SetPropertyAndSave(nameof(IsWinoAccountButtonHidden), value);
     }
 
@@ -1407,6 +1407,12 @@ public partial class PreferencesService(IConfigurationService configurationServi
     {
         get => _configurationService.Get(nameof(CustomAiModel), string.Empty);
         set => SetPropertyAndSave(nameof(CustomAiModel), value?.Trim() ?? string.Empty);
+    }
+
+    public string ChatGptModel
+    {
+        get => _configurationService.Get(nameof(ChatGptModel), string.Empty);
+        set => SetPropertyAndSave(nameof(ChatGptModel), value?.Trim() ?? string.Empty);
     }
 
     public CalendarSettings GetCurrentCalendarSettings()

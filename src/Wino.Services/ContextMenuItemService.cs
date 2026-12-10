@@ -74,6 +74,11 @@ public class ContextMenuItemService(
 
     public virtual IEnumerable<FolderOperationMenuItem> GetVirtualFolderContextMenuActions(bool hasAccount, bool isInAccountList, bool canMoveUp, bool canMoveDown)
     {
+        var readGroup = new List<FolderOperationMenuItem>
+        {
+            FolderOperationMenuItem.Create(FolderOperation.MarkAllAsRead)
+        };
+
         var editGroup = new List<FolderOperationMenuItem>
         {
             FolderOperationMenuItem.Create(FolderOperation.EditVirtualFolder)
@@ -93,7 +98,7 @@ public class ContextMenuItemService(
             accountGroup.Add(FolderOperationMenuItem.Create(FolderOperation.HideVirtualFolderInAccount));
         }
 
-        return JoinGroups(editGroup, orderGroup, accountGroup);
+        return JoinGroups(readGroup, editGroup, orderGroup, accountGroup);
     }
 
     /// <summary>The groups in order with one separator between non-empty groups, never at either end.</summary>
