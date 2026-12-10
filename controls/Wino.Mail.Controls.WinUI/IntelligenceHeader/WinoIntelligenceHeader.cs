@@ -53,7 +53,7 @@ public sealed partial class WinoIntelligenceHeader : Control
     private FrameworkElement? _needsReplyPill;
     private TextBlock? _needsReplyPillText;
     private Button? _processButton;
-    private HyperlinkButton? _copyCodeButton;
+    private Button? _copyCodeButton;
     private FrameworkElement? _processingStatusPanel;
     private WinoIntelligenceProgressRing? _processingProgressRing;
     private TextBlock? _processingStatusTextBlock;
@@ -467,7 +467,7 @@ public sealed partial class WinoIntelligenceHeader : Control
         _needsReplyPill = GetTemplateChild(PartNeedsReplyPillName) as FrameworkElement;
         _needsReplyPillText = GetTemplateChild(PartNeedsReplyPillTextName) as TextBlock;
         _processButton = GetTemplateChild(PartProcessButtonName) as Button;
-        _copyCodeButton = GetTemplateChild(PartCopyCodeButtonName) as HyperlinkButton;
+        _copyCodeButton = GetTemplateChild(PartCopyCodeButtonName) as Button;
         _processingStatusPanel = GetTemplateChild(PartProcessingStatusPanelName) as FrameworkElement;
         _processingProgressRing = GetTemplateChild(PartProcessingProgressRingName) as WinoIntelligenceProgressRing;
         _processingStatusTextBlock = GetTemplateChild(PartProcessingStatusTextBlockName) as TextBlock;
@@ -828,9 +828,10 @@ public sealed partial class WinoIntelligenceHeader : Control
         }
         if (_copyCodeButton is not null)
         {
-            _copyCodeButton.Content = CopyCodeText;
+            var copyLabel = string.IsNullOrWhiteSpace(VerificationCode) ? CopyCodeText : $"{CopyCodeText}: {VerificationCode}";
+            _copyCodeButton.Content = copyLabel;
             _copyCodeButton.Visibility = ToVisibility(!string.IsNullOrWhiteSpace(VerificationCode));
-            AutomationProperties.SetName(_copyCodeButton, CopyCodeText);
+            AutomationProperties.SetName(_copyCodeButton, copyLabel);
         }
         if (_processingStatusTextBlock is not null) _processingStatusTextBlock.Text = ResolveSubtitleText();
         if (_processingStatusPanel is not null) _processingStatusPanel.Visibility = ToVisibility(IsProcessingRunning);

@@ -128,6 +128,105 @@
                     Severity="Error"
                     Visibility="{x:Bind ViewModel.IsConsentDeletionFailed, Mode=OneWay}" />
 
+                <!--  Personal build: the AI provider stays visible with or without a subscription.  -->
+                <controls:SettingsExpander
+                    Margin="0,0,0,12"
+                    AutomationProperties.AutomationId="WinoIntelligenceCustomAiExpander"
+                    Description="{x:Bind domain:Translator.CustomAi_Description, Mode=OneTime}"
+                    Header="{x:Bind domain:Translator.CustomAi_Title, Mode=OneTime}"
+                    IsExpanded="True">
+                    <controls:SettingsExpander.HeaderIcon>
+                        <coreControls:WinoFontIcon Icon="Translate" />
+                    </controls:SettingsExpander.HeaderIcon>
+                    <ComboBox
+                        MinWidth="260"
+                        AutomationProperties.AutomationId="WinoIntelligenceCustomAiProviderComboBox"
+                        AutomationProperties.Name="{x:Bind domain:Translator.CustomAi_ProviderHeader, Mode=OneTime}"
+                        ItemsSource="{x:Bind ViewModel.AiProviderNames}"
+                        SelectedIndex="{x:Bind ViewModel.SelectedAiProviderIndex, Mode=TwoWay}" />
+                    <controls:SettingsExpander.Items>
+                        <controls:SettingsCard
+                            Description="{x:Bind domain:Translator.CustomAi_ChatGptDescription, Mode=OneTime}"
+                            Header="{x:Bind ViewModel.ChatGptAccountText, Mode=OneWay}"
+                            Visibility="{x:Bind ViewModel.IsChatGptSelected, Mode=OneWay}">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button
+                                    Command="{x:Bind ViewModel.SignInWithChatGptCommand}"
+                                    Content="{x:Bind domain:Translator.CustomAi_ChatGptSignIn, Mode=OneTime}"
+                                    Style="{StaticResource AccentButtonStyle}"
+                                    Visibility="{x:Bind ViewModel.IsChatGptSignedOut, Mode=OneWay}" />
+                                <Button
+                                    Command="{x:Bind ViewModel.SignOutChatGptCommand}"
+                                    Content="{x:Bind domain:Translator.CustomAi_ChatGptSignOut, Mode=OneTime}"
+                                    Visibility="{x:Bind ViewModel.IsChatGptSignedIn, Mode=OneWay}" />
+                            </StackPanel>
+                        </controls:SettingsCard>
+                        <controls:SettingsCard
+                            Description="{x:Bind domain:Translator.CustomAi_BaseUrlDescription, Mode=OneTime}"
+                            Header="{x:Bind domain:Translator.CustomAi_BaseUrlHeader, Mode=OneTime}"
+                            Visibility="{x:Bind ViewModel.IsOpenAICompatibleSelected, Mode=OneWay}">
+                            <TextBox
+                                MinWidth="300"
+                                AutomationProperties.Name="{x:Bind domain:Translator.CustomAi_BaseUrlHeader, Mode=OneTime}"
+                                PlaceholderText="https://api.openai.com/v1"
+                                Text="{x:Bind ViewModel.CustomAiBaseUrlText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        </controls:SettingsCard>
+                        <controls:SettingsCard
+                            Description="{x:Bind domain:Translator.CustomAi_ApiKeyDescription, Mode=OneTime}"
+                            Header="{x:Bind domain:Translator.CustomAi_ApiKeyHeader, Mode=OneTime}"
+                            Visibility="{x:Bind ViewModel.IsOpenAICompatibleSelected, Mode=OneWay}">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <PasswordBox
+                                    MinWidth="300"
+                                    AutomationProperties.Name="{x:Bind domain:Translator.CustomAi_ApiKeyHeader, Mode=OneTime}"
+                                    Password="{x:Bind ViewModel.CustomAiApiKeyText, Mode=TwoWay}"
+                                    PlaceholderText="{x:Bind ViewModel.CustomAiKeyPlaceholder, Mode=OneWay}" />
+                                <Button Command="{x:Bind ViewModel.RemoveCustomAiKeyCommand}" Content="{x:Bind domain:Translator.CustomAi_RemoveKey, Mode=OneTime}" />
+                            </StackPanel>
+                        </controls:SettingsCard>
+                        <controls:SettingsCard
+                            Description="{x:Bind domain:Translator.CustomAi_ModelDescription, Mode=OneTime}"
+                            Header="{x:Bind domain:Translator.CustomAi_ModelHeader, Mode=OneTime}"
+                            Visibility="{x:Bind ViewModel.IsCustomAiProviderSelected, Mode=OneWay}">
+                            <StackPanel HorizontalAlignment="Right" Spacing="8">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <ComboBox
+                                        MinWidth="220"
+                                        AutomationProperties.Name="{x:Bind domain:Translator.CustomAi_ModelHeader, Mode=OneTime}"
+                                        ItemsSource="{x:Bind ViewModel.AvailableAiModels}"
+                                        PlaceholderText="{x:Bind domain:Translator.CustomAi_ModelPickerPlaceholder, Mode=OneTime}"
+                                        SelectedItem="{x:Bind ViewModel.SelectedAiModel, Mode=TwoWay}" />
+                                    <Button Command="{x:Bind ViewModel.LoadAiModelsCommand}" Content="{x:Bind domain:Translator.CustomAi_LoadModels, Mode=OneTime}" />
+                                </StackPanel>
+                                <TextBox
+                                    MinWidth="300"
+                                    AutomationProperties.Name="{x:Bind domain:Translator.CustomAi_ModelHeader, Mode=OneTime}"
+                                    PlaceholderText="{x:Bind ViewModel.CustomAiModelPlaceholder, Mode=OneWay}"
+                                    Text="{x:Bind ViewModel.CustomAiModelText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                        </controls:SettingsCard>
+                        <controls:SettingsCard Visibility="{x:Bind ViewModel.IsCustomAiProviderSelected, Mode=OneWay}">
+                            <controls:SettingsCard.Description>
+                                <TextBlock
+                                    IsTextSelectionEnabled="True"
+                                    Text="{x:Bind ViewModel.CustomAiStatusText, Mode=OneWay}"
+                                    TextWrapping="WrapWholeWords" />
+                            </controls:SettingsCard.Description>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <ProgressRing
+                                    Width="18"
+                                    Height="18"
+                                    IsActive="{x:Bind ViewModel.IsCustomAiBusy, Mode=OneWay}" />
+                                <Button Command="{x:Bind ViewModel.TestCustomAiCommand}" Content="{x:Bind domain:Translator.CustomAi_Test, Mode=OneTime}" />
+                                <Button
+                                    Command="{x:Bind ViewModel.SaveCustomAiCommand}"
+                                    Content="{x:Bind domain:Translator.CustomAi_Save, Mode=OneTime}"
+                                    Style="{StaticResource AccentButtonStyle}" />
+                            </StackPanel>
+                        </controls:SettingsCard>
+                    </controls:SettingsExpander.Items>
+                </controls:SettingsExpander>
+
                 <!--  Without access the page explains the subscription; the hero holds the one primary action.  -->
                 <StackPanel
                     x:Name="OfferPanel"

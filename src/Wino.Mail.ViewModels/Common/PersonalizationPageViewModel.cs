@@ -170,7 +170,7 @@ public partial class PersonalizationPageViewModel : CoreBaseViewModel
         StatePersistenceService = statePersistanceService;
         PreferencesService = preferencesService;
 
-        foreach (var mode in AppModeVisibility.SwitchableModes)
+        foreach (var mode in AppModeVisibility.SwitchableModes.Where(mode => AppModeVisibility.All.IsAvailable(mode)))
         {
             AppModeOptions.Add(new AppModeOptionViewModel(mode, PreferencesService.SetApplicationModeHidden));
         }

@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using Wino.Core.Domain;
+using Wino.Core.Domain.Misc;
 using Wino.Core.Domain.Enums;
 using Wino.Core.Domain.Interfaces;
 using Wino.Core.Domain.Models.Ai;
@@ -455,7 +456,10 @@ public sealed partial class WinoIntelligenceHeaderPresenter : ObservableObject, 
     public async Task CopyVerificationCodeAsync()
     {
         if (!string.IsNullOrWhiteSpace(VerificationCode))
+        {
             (await _clipboardService.CopyTextAsync(VerificationCode)).ThrowIfNotSucceeded();
+            _dialogService.InfoBarMessage(Translator.Intelligence_ActionCopyCode_Copied, VerificationCode, InfoBarMessageType.Success);
+        }
     }
 
     #endregion
@@ -547,11 +551,13 @@ public sealed partial class WinoIntelligenceHeaderPresenter : ObservableObject, 
             BriefingFactText = string.Empty;
             DeadlineText = string.Empty;
             DeadlineDetailText = string.Empty;
+            VerificationCode = DetectVerificationCode();
         }
         if (!string.IsNullOrWhiteSpace(snapshot.CachedSummary))
             SummaryText = snapshot.CachedSummary;
         IntelligenceTiles = _currentMailItem?.IntelligenceTiles;
-        IsVisible = snapshot.IsVisible;
+        // A detected code keeps the header (and its Copy code button) visible without a subscription.
+        IsVisible = snapshot.IsVisible || !string.IsNullOrEmpty(VerificationCode);
     }
 
     private void ApplyPassiveIntelligenceMetadata(MailIntelligenceMetadata metadata)
@@ -563,7 +569,7 @@ public sealed partial class WinoIntelligenceHeaderPresenter : ObservableObject, 
         BriefingFactText = showBriefing ? metadata.Headline : string.Empty;
         DeadlineText = string.Empty;
         DeadlineDetailText = string.Empty;
-        VerificationCode = string.Empty;
+        VerificationCode = DetectVerificationCode();
     }
 
     private void ClearPassiveIntelligenceMetadata()
@@ -571,8 +577,17 @@ public sealed partial class WinoIntelligenceHeaderPresenter : ObservableObject, 
         BriefingFactText = string.Empty;
         DeadlineText = string.Empty;
         DeadlineDetailText = string.Empty;
-        VerificationCode = string.Empty;
+        VerificationCode = DetectVerificationCode();
     }
+
+    /// <summary>
+    /// The one-time code of the rendered message, read locally so the copy button works without
+    /// any subscription or classification.
+    /// </summary>
+    private string DetectVerificationCode()
+        => VerificationCodeExtractor.TryExtract(_subject)
+           ?? VerificationCodeExtractor.TryExtract(_inferenceProjection?.NormalizedText)
+           ?? string.Empty;
 
     /// <summary>Cancels every request of the current context and hides the header.</summary>
     public void ClearContext()

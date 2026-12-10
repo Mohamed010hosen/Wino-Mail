@@ -51,6 +51,8 @@ public static class Constants
     public const string ToastTaskCompleteAction = nameof(ToastTaskCompleteAction);
     public const string ToastTaskSnoozeAction = nameof(ToastTaskSnoozeAction);
     public const string ToastDismissActionKey = nameof(ToastDismissActionKey);
+    /// <summary>A one-time code the toast's Copy code button puts on the clipboard.</summary>
+    public const string ToastCopyCodeKey = nameof(ToastCopyCodeKey);
     public const string ToastStoreUpdateActionKey = nameof(ToastStoreUpdateActionKey);
     public const string ToastStoreUpdateActionInstall = nameof(ToastStoreUpdateActionInstall);
     public const string StoreUpdateNotificationSuppressionKey = nameof(StoreUpdateNotificationSuppressionKey);

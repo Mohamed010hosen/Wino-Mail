@@ -933,13 +933,13 @@
                                     CornerRadius="4"
                                     FontSize="11"
                                     Visibility="Collapsed" />
-                                <HyperlinkButton
+                                <!--  Personal build: a full chip that names the code, next to Translate and Summarize.  -->
+                                <Button
                                     x:Name="PART_CopyCodeButton"
-                                    Padding="0"
                                     VerticalAlignment="Center"
                                     AutomationProperties.AutomationId="WinoIntelligenceHeaderCopyCodeButton"
                                     Content="{TemplateBinding CopyCodeText}"
-                                    FontSize="11"
+                                    Style="{StaticResource AccentButtonStyle}"
                                     Visibility="Collapsed" />
                             </StackPanel>
 

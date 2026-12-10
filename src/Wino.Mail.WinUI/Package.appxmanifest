@@ -189,29 +189,6 @@
 										<LightMode />
 									</ThemeResources>
 								</Definition>
-								<Definition Id="Wino_Calendar" DisplayName="Wino Calendar" Description="Your upcoming events" AllowMultiple="false" IsCustomizable="false">
-									<Capabilities>
-										<Capability>
-											<Size Name="small" />
-										</Capability>
-										<Capability>
-											<Size Name="medium" />
-										</Capability>
-										<Capability>
-											<Size Name="large" />
-										</Capability>
-									</Capabilities>
-									<ThemeResources>
-										<Icons>
-											<Icon Path="Assets\AppEntries\CalendarAssets\Square44x44Logo.altform-unplated_targetsize-48.png" />
-										</Icons>
-										<Screenshots>
-											<Screenshot Path="Assets\AppEntries\CalendarAssets\Square150x150Logo.scale-200.png" DisplayAltText="Wino Calendar" />
-										</Screenshots>
-										<DarkMode />
-										<LightMode />
-									</ThemeResources>
-								</Definition>
 								<Definition Id="Wino_ToDo" DisplayName="Wino To Do" Description="Your My Day tasks" AllowMultiple="false" IsCustomizable="false">
 									<Capabilities>
 										<Capability>
@@ -235,29 +212,6 @@
 										<LightMode />
 									</ThemeResources>
 								</Definition>
-								<Definition Id="Wino_People" DisplayName="Wino People" Description="Your favorite people" AllowMultiple="false" IsCustomizable="false">
-									<Capabilities>
-										<Capability>
-											<Size Name="small" />
-										</Capability>
-										<Capability>
-											<Size Name="medium" />
-										</Capability>
-										<Capability>
-											<Size Name="large" />
-										</Capability>
-									</Capabilities>
-									<ThemeResources>
-										<Icons>
-											<Icon Path="Assets\AppEntries\PeopleAssets\Square44x44Logo.altform-unplated_targetsize-48.png" />
-										</Icons>
-										<Screenshots>
-											<Screenshot Path="Assets\AppEntries\PeopleAssets\Square150x150Logo.scale-200.png" DisplayAltText="Wino People" />
-										</Screenshots>
-										<DarkMode />
-										<LightMode />
-									</ThemeResources>
-								</Definition>
 							</Definitions>
 						</WidgetProvider>
 					</uap3:Properties>
@@ -266,93 +220,6 @@
 		</Extensions>
     </Application>
 
-    <Application Id="CalendarApp"
-      Executable="$targetnametoken$.exe"
-      EntryPoint="$targetentrypoint$"
-      uap10:Parameters="--wino-calendar">
-      <uap:VisualElements
-        DisplayName="Wino Calendar"
-        Description="Wino.Mail.WinUI.Calendar"
-        BackgroundColor="transparent"
-        Square150x150Logo="Assets\AppEntries\CalendarAssets\Square150x150Logo.png"
-        Square44x44Logo="Assets\AppEntries\CalendarAssets\Square44x44Logo.png">
-        <uap:DefaultTile Wide310x150Logo="Assets\AppEntries\CalendarAssets\Wide310x150Logo.png" Square71x71Logo="Assets\AppEntries\CalendarAssets\SmallTile.png" Square310x310Logo="Assets\AppEntries\CalendarAssets\LargeTile.png">
-          <uap:ShowNameOnTiles>
-            <uap:ShowOn Tile="square150x150Logo" />
-            <uap:ShowOn Tile="wide310x150Logo" />
-            <uap:ShowOn Tile="square310x310Logo" />
-          </uap:ShowNameOnTiles>
-        </uap:DefaultTile>
-        <uap:SplashScreen Image="Assets\AppEntries\CalendarAssets\SplashScreen.png" />
-      </uap:VisualElements>
-
-      <Extensions>
-        <uap:Extension Category="windows.protocol">
-          <uap:Protocol Name="webcal">
-            <uap:DisplayName>Calendar Protocol</uap:DisplayName>
-          </uap:Protocol>
-        </uap:Extension>
-
-        <uap:Extension Category="windows.protocol">
-          <uap:Protocol Name="webcals">
-            <uap:DisplayName>Calendar Protocol (Secure)</uap:DisplayName>
-          </uap:Protocol>
-        </uap:Extension>
-
-        <uap:Extension Category="windows.fileTypeAssociation">
-          <uap:FileTypeAssociation Name="ics">
-            <uap:Logo>Assets\AppEntries\CalendarAssets\Square44x44Logo.png</uap:Logo>
-            <uap:SupportedFileTypes>
-              <uap:FileType>.ics</uap:FileType>
-            </uap:SupportedFileTypes>
-          </uap:FileTypeAssociation>
-        </uap:Extension>
-
-        <desktop:Extension Category="windows.toastNotificationActivation">
-          <desktop:ToastNotificationActivation ToastActivatorCLSID="a075d82f-106f-4007-b69a-5c4135b2ac58" />
-        </desktop:Extension>
-        <com:Extension Category="windows.comServer">
-          <com:ComServer>
-            <com:ExeServer Executable="Wino.NotificationHost.exe" Arguments="----AppNotificationActivated:" DisplayName="Wino Calendar notification host">
-              <com:Class Id="a075d82f-106f-4007-b69a-5c4135b2ac58" DisplayName="Wino Calendar notification host" />
-            </com:ExeServer>
-          </com:ComServer>
-        </com:Extension>
-      </Extensions>
-    </Application>
-    <Application Id="ContactsApp"
-      Executable="$targetnametoken$.exe"
-      EntryPoint="$targetentrypoint$"
-      uap10:Parameters="--wino-contacts">
-      <uap:VisualElements
-        DisplayName="Wino People"
-        Description="Wino.Mail.WinUI.Contacts"
-        BackgroundColor="transparent"
-        Square150x150Logo="Assets\AppEntries\PeopleAssets\Square150x150Logo.png"
-        Square44x44Logo="Assets\AppEntries\PeopleAssets\Square44x44Logo.png">
-        <uap:DefaultTile Wide310x150Logo="Assets\AppEntries\PeopleAssets\Wide310x150Logo.png" Square71x71Logo="Assets\AppEntries\PeopleAssets\SmallTile.png" Square310x310Logo="Assets\AppEntries\PeopleAssets\LargeTile.png">
-          <uap:ShowNameOnTiles>
-            <uap:ShowOn Tile="square150x150Logo" />
-            <uap:ShowOn Tile="wide310x150Logo" />
-            <uap:ShowOn Tile="square310x310Logo" />
-          </uap:ShowNameOnTiles>
-        </uap:DefaultTile>
-        <uap:SplashScreen Image="Assets\AppEntries\PeopleAssets\SplashScreen.png" />
-      </uap:VisualElements>
-
-      <Extensions>
-        <desktop:Extension Category="windows.toastNotificationActivation">
-          <desktop:ToastNotificationActivation ToastActivatorCLSID="427688f0-3b7f-4f5b-938f-f76535aa7970" />
-        </desktop:Extension>
-        <com:Extension Category="windows.comServer">
-          <com:ComServer>
-            <com:ExeServer Executable="Wino.NotificationHost.exe" Arguments="----AppNotificationActivated:" DisplayName="Wino People notification host">
-              <com:Class Id="427688f0-3b7f-4f5b-938f-f76535aa7970" DisplayName="Wino People notification host" />
-            </com:ExeServer>
-          </com:ComServer>
-        </com:Extension>
-      </Extensions>
-    </Application>
     <Application Id="ToDoApp"
       Executable="$targetnametoken$.exe"
       EntryPoint="$targetentrypoint$"

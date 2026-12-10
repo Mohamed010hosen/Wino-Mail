@@ -43,6 +43,7 @@ public sealed partial class WinoIntelligenceCoordinator : IWinoIntelligenceCoord
     private readonly IWinoLogger _logger;
     private readonly IMailContentProjector _contentProjector;
     private readonly IWinoAccountIntelligenceSnapshotService? _accountSnapshotService;
+    private readonly ICustomAiService? _customAi;
     private readonly ConcurrentDictionary<Guid, PendingRequest> _requests = new();
 
     public WinoIntelligenceCoordinator(
@@ -60,7 +61,8 @@ public sealed partial class WinoIntelligenceCoordinator : IWinoIntelligenceCoord
         IWinoLogger logger,
         IMailContentProjector contentProjector,
         IMessenger messenger,
-        IWinoAccountIntelligenceSnapshotService? accountSnapshotService = null)
+        IWinoAccountIntelligenceSnapshotService? accountSnapshotService = null,
+        ICustomAiService? customAi = null)
     {
         _messenger = messenger ?? throw new ArgumentNullException(nameof(messenger));
         _profileService = profileService;
@@ -77,6 +79,7 @@ public sealed partial class WinoIntelligenceCoordinator : IWinoIntelligenceCoord
         _logger = logger;
         _contentProjector = contentProjector;
         _accountSnapshotService = accountSnapshotService;
+        _customAi = customAi;
 
         _messenger.Register<WinoIntelligenceAccessChanged>(this, static (recipient, _) =>
             ((WinoIntelligenceCoordinator)recipient).InvalidateAccess());
@@ -111,7 +114,9 @@ public sealed partial class WinoIntelligenceCoordinator : IWinoIntelligenceCoord
                 access = AccessSnapshot.None;
             }
 
-            if (!access.HasAiPack)
+            // The user's own AI provider runs translation and summaries without the subscription.
+            var useCustomAi = IsCustomAiActive;
+            if (!access.HasAiPack && !useCustomAi)
             {
                 return WinoIntelligenceSnapshot.Hidden;
             }
@@ -132,7 +137,7 @@ public sealed partial class WinoIntelligenceCoordinator : IWinoIntelligenceCoord
             var language = ResolveSummaryLanguage();
             var inference = context.InferenceProjection ??
                             _contentProjector.Project(context.Html, MailContentProjectionProfile.Inference).Projection;
-            var cachedSummary = access.HasIntelligenceConsent
+            var cachedSummary = access.HasIntelligenceConsent || useCustomAi
                 ? await _mimeFileService.GetSummaryTextAsync(
                     context.LocalAccountId,
                     context.FileId,
@@ -142,11 +147,12 @@ public sealed partial class WinoIntelligenceCoordinator : IWinoIntelligenceCoord
             // The header is the entry point for consent, processing, and on-demand actions. An
             // account that owns the add-on must retain that entry point even before consent or
             // semantic indexing is enabled.
-            var visible = access.HasAiPack;
+            var visible = access.HasAiPack || useCustomAi;
+            var actionsAvailable = useCustomAi || (access.CanConsumeQuota && access.HasIntelligenceConsent);
             return new WinoIntelligenceSnapshot(
                 visible,
-                access.CanConsumeQuota && access.HasIntelligenceConsent,
-                access.CanConsumeQuota && access.HasIntelligenceConsent,
+                actionsAvailable,
+                actionsAvailable,
                 processingAvailable,
                 state,
                 access.MailboxId,
@@ -205,8 +211,18 @@ public sealed partial class WinoIntelligenceCoordinator : IWinoIntelligenceCoord
             var summarySegments = CreateSummarySegments(projection.Segments);
             if (summarySegments.Count == 0)
                 throw new InvalidOperationException(ApiErrorCodes.AiHtmlEmpty);
-            var response = await _profileService.SummarizeAsync(summarySegments, language, token).ConfigureAwait(false);
-            var summary = RequireSummary(response, "Summary request failed.");
+            string summary;
+            if (IsCustomAiActive)
+            {
+                summary = await _customAi!.SummarizeAsync(summarySegments, language, token).ConfigureAwait(false);
+                if (string.IsNullOrWhiteSpace(summary))
+                    throw new InvalidOperationException("Summary request failed.");
+            }
+            else
+            {
+                var response = await _profileService.SummarizeAsync(summarySegments, language, token).ConfigureAwait(false);
+                summary = RequireSummary(response, "Summary request failed.");
+            }
             await _mimeFileService.SaveSummaryTextAsync(context.LocalAccountId, context.FileId, cacheKey, summary, token).ConfigureAwait(false);
             return summary;
         }, cancellationToken);
@@ -224,7 +240,9 @@ public sealed partial class WinoIntelligenceCoordinator : IWinoIntelligenceCoord
                 throw new InvalidOperationException(WinoAccountApiErrorTranslator.IntelligenceConsentRequiredCode);
             var projection = context.TranslationProjection ??
                              _contentProjector.Project(context.Html, MailContentProjectionProfile.Translation).Projection;
-            var cacheKey = CreateTranslationCacheKey(projection, sourceLanguage, targetLanguage);
+            var useCustomAi = IsCustomAiActive;
+            var cacheKey = CreateTranslationCacheKey(projection, sourceLanguage, targetLanguage,
+                useCustomAi ? $"custom-{_customAi!.GetEffectiveModel()}" : "gpt5mini-v1");
             var cached = await _mimeFileService.GetTranslationMapJsonAsync(context.LocalAccountId, context.FileId, cacheKey, token).ConfigureAwait(false);
             if (!string.IsNullOrWhiteSpace(cached))
             {
@@ -232,8 +250,16 @@ public sealed partial class WinoIntelligenceCoordinator : IWinoIntelligenceCoord
                 if (cachedResult is not null)
                     return cachedResult;
             }
-            var response = await _profileService.TranslateAsync(projection.Segments, sourceLanguage, targetLanguage, token).ConfigureAwait(false);
-            var translated = RequireTranslation(response, "Translation request failed.");
+            MailTranslationResult translated;
+            if (useCustomAi)
+            {
+                translated = await _customAi!.TranslateAsync(projection.Segments, sourceLanguage, targetLanguage, token).ConfigureAwait(false);
+            }
+            else
+            {
+                var response = await _profileService.TranslateAsync(projection.Segments, sourceLanguage, targetLanguage, token).ConfigureAwait(false);
+                translated = RequireTranslation(response, "Translation request failed.");
+            }
             await _mimeFileService.SaveTranslationMapJsonAsync(
                 context.LocalAccountId,
                 context.FileId,
@@ -464,8 +490,10 @@ public sealed partial class WinoIntelligenceCoordinator : IWinoIntelligenceCoord
     [GeneratedRegex(@"⟦/?[ip]\d+⟧", RegexOptions.CultureInvariant)]
     private static partial Regex ProtectedProjectionMarker();
 
-    private static string CreateTranslationCacheKey(MailContentProjection projection, string? sourceLanguage, string targetLanguage)
-        => $"{projection.Version}-{projection.ContentHash}-{sourceLanguage ?? "detect"}-{targetLanguage}-gpt5mini-v1";
+    private static string CreateTranslationCacheKey(MailContentProjection projection, string? sourceLanguage, string targetLanguage, string engine)
+        => $"{projection.Version}-{projection.ContentHash}-{sourceLanguage ?? "detect"}-{targetLanguage}-{engine}";
+
+    private bool IsCustomAiActive => _customAi?.IsActive == true;
 
     private static bool IsCurrent(IntelligenceConsentDto consent)
         => consent.Status == ConsentStatuses.Active && consent.AcceptedPolicyVersion == consent.CurrentPolicyVersion;

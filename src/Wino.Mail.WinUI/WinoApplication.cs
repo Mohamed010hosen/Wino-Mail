@@ -62,11 +62,15 @@ public abstract class WinoApplication : Application, IRecipient<LanguageChanged>
         AppConfiguration.ApplicationDataFolderPath = ApplicationData.Current.LocalFolder.Path;
         var releaseIdentity = Wino.NotificationHost.Contracts.ReleaseIdentity.Current;
         var configuration = (ApplicationConfiguration)AppConfiguration;
-        configuration.AllowLegacyDataMigration = releaseIdentity.AllowsLegacyMigration;
+        // Personal build (Beta identity): the first launch imports the installed Store app's accounts.
+        var storeImportSource = releaseIdentity.Distribution == "Beta"
+            ? StoreDataImport.PrepareFirstLaunchImport(AppConfiguration.ApplicationDataFolderPath)
+            : null;
+        configuration.AllowLegacyDataMigration = releaseIdentity.AllowsLegacyMigration || storeImportSource is not null;
         configuration.ApplicationDisplayName = releaseIdentity.DisplayNames["Mail"];
-        AppConfiguration.PublisherSharedFolderPath = releaseIdentity.AllowsLegacyMigration
+        AppConfiguration.PublisherSharedFolderPath = storeImportSource ?? (releaseIdentity.AllowsLegacyMigration
             ? ApplicationData.Current.GetPublisherCacheFolder(ApplicationConfiguration.SharedFolderName).Path
-            : string.Empty;
+            : string.Empty);
         AppConfiguration.ApplicationTempFolderPath = ApplicationData.Current.TemporaryFolder.Path;
 
         // Constructors in the service graph may read paths. Configure them before

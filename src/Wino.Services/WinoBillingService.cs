@@ -71,6 +71,10 @@ public sealed class WinoBillingService(
     {
         cancellationToken.ThrowIfCancellationRequested();
 
+        // Personal build: unlimited accounts without a purchase, so no usage meter or upgrade prompt appears.
+        if (PersonalBuild)
+            return true;
+
         var account = await databaseService.Connection.Table<WinoAccount>().FirstOrDefaultAsync().ConfigureAwait(false);
         if (account?.IsUnlimitedAccountsEnabled == true)
         {
@@ -87,6 +91,9 @@ public sealed class WinoBillingService(
         return appStorePurchases?.IsAvailable == true &&
             await appStorePurchases.HasUnlimitedAccountsAsync(cancellationToken).ConfigureAwait(false);
     }
+
+    // Not a const, so the purchase checks below stay compiled without unreachable-code warnings.
+    private static readonly bool PersonalBuild = true;
 
     private static string GetProductCode(WinoAddOnProductType productType)
         => productType switch

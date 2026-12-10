@@ -780,8 +780,6 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <Button
                         HorizontalAlignment="Stretch"
@@ -801,40 +799,6 @@
                     </Button>
                     <Button
                         Grid.Column="1"
-                        HorizontalAlignment="Stretch"
-                        AutomationProperties.AutomationId="CompanionDockCalendarButton"
-                        AutomationProperties.Name="{x:Bind domain:Translator.Companion_Calendar, Mode=OneTime}"
-                        Command="{x:Bind ViewModel.OpenCalendarCommand}"
-                        Style="{ThemeResource SubtleButtonStyle}"
-                        ToolTipService.ToolTip="{x:Bind domain:Translator.Companion_Calendar, Mode=OneTime}">
-                        <Image Width="28" Height="28">
-                            <Image.Source>
-                                <SvgImageSource
-                                    RasterizePixelHeight="84"
-                                    RasterizePixelWidth="84"
-                                    UriSource="ms-appx:///Assets/AppEntries/Calendar.svg" />
-                            </Image.Source>
-                        </Image>
-                    </Button>
-                    <Button
-                        Grid.Column="2"
-                        HorizontalAlignment="Stretch"
-                        AutomationProperties.AutomationId="CompanionDockContactsButton"
-                        AutomationProperties.Name="{x:Bind domain:Translator.Companion_Contacts, Mode=OneTime}"
-                        Command="{x:Bind ViewModel.FindAnyContactCommand}"
-                        Style="{ThemeResource SubtleButtonStyle}"
-                        ToolTipService.ToolTip="{x:Bind domain:Translator.Companion_Contacts, Mode=OneTime}">
-                        <Image Width="28" Height="28">
-                            <Image.Source>
-                                <SvgImageSource
-                                    RasterizePixelHeight="84"
-                                    RasterizePixelWidth="84"
-                                    UriSource="ms-appx:///Assets/AppEntries/People.svg" />
-                            </Image.Source>
-                        </Image>
-                    </Button>
-                    <Button
-                        Grid.Column="3"
                         HorizontalAlignment="Stretch"
                         AutomationProperties.AutomationId="CompanionDockTasksButton"
                         AutomationProperties.Name="{x:Bind domain:Translator.Companion_Tasks, Mode=OneTime}"

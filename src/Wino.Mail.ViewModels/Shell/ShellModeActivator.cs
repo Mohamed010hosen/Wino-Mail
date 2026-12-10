@@ -35,7 +35,8 @@ public sealed class ShellModeActivator(WinoAppShellViewModel viewModel, IStatePe
         IReadOnlyCollection<WinoApplicationMode>? hiddenModes = null)
     {
         bool CanStart(WinoApplicationMode mode)
-            => mode != WinoApplicationMode.Settings && isAvailable?.Invoke(mode) != false && hiddenModes?.Contains(mode) != true;
+            => mode != WinoApplicationMode.Settings && AppModeVisibility.All.IsAvailable(mode) &&
+               isAvailable?.Invoke(mode) != false && hiddenModes?.Contains(mode) != true;
 
         if (CanStart(state.ApplicationMode)) return state.ApplicationMode;
         foreach (var mode in AppModeVisibility.SwitchableModes)

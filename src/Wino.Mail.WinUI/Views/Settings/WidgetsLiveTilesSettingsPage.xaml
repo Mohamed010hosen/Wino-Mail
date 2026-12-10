@@ -48,15 +48,7 @@
                     <Image
                         Width="40"
                         Height="40"
-                        Source="ms-appx:///Assets/AppEntries/CalendarAssets/Square44x44Logo.png" />
-                    <Image
-                        Width="40"
-                        Height="40"
                         Source="ms-appx:///Assets/AppEntries/ToDoAssets/Square44x44Logo.png" />
-                    <Image
-                        Width="40"
-                        Height="40"
-                        Source="ms-appx:///Assets/AppEntries/PeopleAssets/Square44x44Logo.png" />
                 </StackPanel>
             </Grid>
         </Border>
@@ -128,11 +120,6 @@
                     AutomationProperties.AutomationId="WidgetsLiveTilesSettingsTileMailCheckBox"
                     Content="{x:Bind domain:Translator.AccountCapability_Mail, Mode=OneTime}"
                     IsChecked="{x:Bind ViewModel.ShowMailOnLiveTiles, Mode=TwoWay}" />
-                <CheckBox
-                    MinWidth="0"
-                    AutomationProperties.AutomationId="WidgetsLiveTilesSettingsTileCalendarCheckBox"
-                    Content="{x:Bind domain:Translator.AccountCapability_Calendar, Mode=OneTime}"
-                    IsChecked="{x:Bind ViewModel.ShowCalendarOnLiveTiles, Mode=TwoWay}" />
                 <CheckBox
                     MinWidth="0"
                     AutomationProperties.AutomationId="WidgetsLiveTilesSettingsTileTasksCheckBox"

@@ -1125,7 +1125,8 @@ public partial class PreferencesService(IConfigurationService configurationServi
 
     public bool ShowCalendarInCompanion
     {
-        get => _configurationService.Get(nameof(ShowCalendarInCompanion), true);
+        // Personal build: Calendar and People are removed, so the companion never shows them.
+        get => false;
         set => SetPropertyAndSave(nameof(ShowCalendarInCompanion), value);
     }
 
@@ -1143,7 +1144,7 @@ public partial class PreferencesService(IConfigurationService configurationServi
 
     public bool ShowFavoriteContactsInCompanion
     {
-        get => _configurationService.Get(nameof(ShowFavoriteContactsInCompanion), true);
+        get => false;
         set => SetPropertyAndSave(nameof(ShowFavoriteContactsInCompanion), value);
     }
 
@@ -1375,7 +1376,7 @@ public partial class PreferencesService(IConfigurationService configurationServi
 
     public bool IsWinoAccountButtonHidden
     {
-        get => _configurationService.Get(nameof(IsWinoAccountButtonHidden), false);
+        get => _configurationService.Get(nameof(IsWinoAccountButtonHidden), true);
         set => SetPropertyAndSave(nameof(IsWinoAccountButtonHidden), value);
     }
 
@@ -1389,6 +1390,30 @@ public partial class PreferencesService(IConfigurationService configurationServi
     {
         get => _configurationService.Get(nameof(AiSummarizeLanguageCode), "en-US");
         set => SetPropertyAndSave(nameof(AiSummarizeLanguageCode), string.IsNullOrWhiteSpace(value) ? "en-US" : value.Trim());
+    }
+
+    public AiProviderKind AiProvider
+    {
+        get => _configurationService.Get(nameof(AiProvider), AiProviderKind.Wino);
+        set => SetPropertyAndSave(nameof(AiProvider), value);
+    }
+
+    public string CustomAiBaseUrl
+    {
+        get => _configurationService.Get(nameof(CustomAiBaseUrl), string.Empty);
+        set => SetPropertyAndSave(nameof(CustomAiBaseUrl), value?.Trim() ?? string.Empty);
+    }
+
+    public string CustomAiModel
+    {
+        get => _configurationService.Get(nameof(CustomAiModel), string.Empty);
+        set => SetPropertyAndSave(nameof(CustomAiModel), value?.Trim() ?? string.Empty);
+    }
+
+    public string ChatGptModel
+    {
+        get => _configurationService.Get(nameof(ChatGptModel), string.Empty);
+        set => SetPropertyAndSave(nameof(ChatGptModel), value?.Trim() ?? string.Empty);
     }
 
     public CalendarSettings GetCurrentCalendarSettings()

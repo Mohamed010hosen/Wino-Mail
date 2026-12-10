@@ -13,12 +13,14 @@ using Windows.Data.Xml.Dom;
 using Windows.UI.Notifications;
 using Windows.UI.StartScreen;
 using Wino.Core.Domain;
+using Wino.Core.Domain.Misc;
 using Wino.Core.Domain.Entities.Calendar;
 using Wino.Core.Domain.Entities.Mail;
 using Wino.Core.Domain.Entities.Shared;
 using Wino.Core.Domain.Enums;
 using Wino.Core.Domain.Extensions;
 using Wino.Core.Domain.Interfaces;
+using Wino.Core.Domain.Models.Accounts;
 using Wino.Core.Domain.Models.Badges;
 using Wino.Core.Domain.Models.Calendar;
 using Wino.Core.Domain.Models.Notifications;
@@ -39,7 +41,6 @@ public class NotificationBuilder : INotificationBuilder
     private const string InitialsAvatarFolderName = "notification-avatars";
     private const int InitialsAvatarPixelSize = 96;
     private static readonly Uri DefaultJumpListIconUri = new("ms-appx:///Assets/AppEntries/MailAssets/Square44x44Logo.scale-200.png");
-    private static int _calendarTaskbarBadgeCount;
     private static readonly SemaphoreSlim TaskbarBadgeUpdateLock = new(1, 1);
 
     // Every AccountUpdatedMessage asks for a rebuild, so startup fires several at once. Concurrent
@@ -308,22 +309,10 @@ public class NotificationBuilder : INotificationBuilder
         }
     }
 
-    public Task AddCalendarTaskbarBadgeCountAsync(int newlyDownloadedCount)
-    {
-        if (newlyDownloadedCount <= 0)
-            return Task.CompletedTask;
+    // Personal build: the Calendar app entry is not in the package, so there is no Calendar badge to update.
+    public Task AddCalendarTaskbarBadgeCountAsync(int newlyDownloadedCount) => Task.CompletedTask;
 
-        var badgeCount = Interlocked.Add(ref _calendarTaskbarBadgeCount, newlyDownloadedCount);
-        UpdateBadge(AppEntryConstants.CalendarApplicationId, badgeCount > 0 ? badgeCount : null);
-        return Task.CompletedTask;
-    }
-
-    public Task ClearCalendarTaskbarBadgeAsync()
-    {
-        Interlocked.Exchange(ref _calendarTaskbarBadgeCount, 0);
-        UpdateBadge(AppEntryConstants.CalendarApplicationId, null);
-        return Task.CompletedTask;
-    }
+    public Task ClearCalendarTaskbarBadgeAsync() => Task.CompletedTask;
 
     public void RemoveNotification(Guid mailUniqueId)
     {
@@ -386,7 +375,7 @@ public class NotificationBuilder : INotificationBuilder
 
     public async Task CreateCalendarReminderNotificationAsync(CalendarItem calendarItem, long reminderDurationInSeconds)
     {
-        if (calendarItem == null)
+        if (calendarItem == null || !AppModeVisibility.All.IsAvailable(WinoApplicationMode.Calendar))
             return;
 
         var tag = CalendarReminderTags.Create(calendarItem.Id, reminderDurationInSeconds);
@@ -537,7 +526,8 @@ public class NotificationBuilder : INotificationBuilder
 
     public Task CreateTestPeopleNotificationAsync(AccountContact contact)
     {
-        if (contact == null)
+        // Personal build: Calendar and People app entries are not in the package.
+        if (contact == null || !AppModeVisibility.All.IsAvailable(WinoApplicationMode.Contacts))
             return Task.CompletedTask;
 
         var builder = CreateBuilder();
@@ -747,6 +737,14 @@ public class NotificationBuilder : INotificationBuilder
                 continue;
 
             builder.AddButton(CreateMailNotificationActionButton(action, mailItem.UniqueId));
+        }
+
+        // A sign-in or verification code gets a Copy code button, unless the toast may not show the mail's content.
+        if (!hidesContent && settings.Content != MailNotificationContent.Nothing &&
+            (VerificationCodeExtractor.TryExtract(mailItem.Subject) ?? VerificationCodeExtractor.TryExtract(mailItem.PreviewText)) is { } code)
+        {
+            builder.AddButton(CreateButton(string.Format(Translator.Notification_CopyCode, code), "copy")
+                .AddArgument(Constants.ToastCopyCodeKey, code));
         }
 
         builder.AddButton(CreateDismissButton());

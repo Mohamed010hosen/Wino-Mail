@@ -129,6 +129,18 @@ internal sealed class AppNotificationHandler
             return true;
         }
 
+        if (toastArguments.TryGetValue(Constants.ToastCopyCodeKey, out string copyCode) &&
+            !string.IsNullOrWhiteSpace(copyCode))
+        {
+            route = new NotificationActivationRoute(NotificationActivationPath.CopyCode, false, () =>
+            {
+                if (!Win32Clipboard.TrySetText(copyCode))
+                    _host.LogActivation("Copying the notification code to the clipboard failed.");
+                return Task.CompletedTask;
+            });
+            return true;
+        }
+
         if (toastArguments.TryGetValue(Constants.ToastDismissActionKey, out string _))
         {
             route = new NotificationActivationRoute(NotificationActivationPath.Dismiss, false, _host.HandleNotificationDismissAsync);

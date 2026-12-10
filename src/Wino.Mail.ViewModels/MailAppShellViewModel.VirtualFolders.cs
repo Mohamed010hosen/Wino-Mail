@@ -128,6 +128,9 @@ public partial class MailAppShellViewModel
         {
             switch (operation)
             {
+                case FolderOperation.MarkAllAsRead:
+                    await MarkVirtualFolderAsReadAsync(virtualFolderMenuItem).ConfigureAwait(false);
+                    break;
                 case FolderOperation.EditVirtualFolder:
                     VirtualFolderNavigation.OpenEditor(NavigationService, virtualFolderMenuItem.FolderName, virtualFolderId, GetVirtualFolderAccountId(virtualFolderMenuItem));
                     break;
@@ -156,6 +159,40 @@ public partial class MailAppShellViewModel
         {
             Log.Error(ex, "Virtual folder operation {Operation} failed for {VirtualFolderId}.", operation, virtualFolderId);
         }
+    }
+
+    /// <summary>
+    /// Marks read exactly the unread mail the virtual folder shows, mail by mail, so a folder with other
+    /// conditions never marks more than it lists.
+    /// </summary>
+    private async Task MarkVirtualFolderAsReadAsync(VirtualFolderMenuItem menuItem)
+    {
+        var options = new MailListInitializationOptions(
+            menuItem.HandlingFolders.ToList(), FilterOptionType.Unread, SortingOptionType.ReceiveDate,
+            CreateThreads: false, IsFocusedOnly: null, SearchQuery: string.Empty)
+        {
+            VirtualFolder = menuItem.Query
+        };
+
+        var unread = new List<MailCopy>();
+        MailFetchCursor? cursor = null;
+
+        while (true)
+        {
+            var page = await _mailService.FetchMailPageAsync(options, cursor).ConfigureAwait(false);
+            unread.AddRange(page.Items.Where(mail => !mail.IsRead));
+            cursor = page.NextCursor;
+
+            if (!page.HasMore || cursor == null)
+                break;
+        }
+
+        if (unread.Count == 0)
+            return;
+
+        await _requestCoordinator.ExecuteMailOperationAsync(
+            new MailOperationPreperationRequest(MailOperation.MarkAsRead, unread.DistinctBy(mail => mail.UniqueId).ToList()))
+            .ConfigureAwait(false);
     }
 
     private Task<T> ReadOnUIThreadAsync<T>(Func<T> function)
@@ -288,7 +325,8 @@ public partial class MailAppShellViewModel
 
             var virtualFolders = await LoadVirtualFoldersAsync().ConfigureAwait(false);
             var folders = await MailFolderMenuBuilder
-                .BuildAsync(_folderService, loadedAccountMenuItem, virtualFolders: virtualFolders)
+                .BuildAsync(_folderService, loadedAccountMenuItem, virtualFolders: virtualFolders,
+                    separateVirtualFolderBlock: PlatformCapabilities.VirtualFolderBlockSeparatorItem)
                 .ConfigureAwait(false);
 
             await ExecuteUIThread(() => MenuItems.ReplaceFolders(folders, keepExpansion: true)).ConfigureAwait(false);

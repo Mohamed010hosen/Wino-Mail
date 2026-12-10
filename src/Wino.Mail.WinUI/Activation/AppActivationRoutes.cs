@@ -33,6 +33,7 @@ internal enum NotificationActivationPath
 {
     StoreUpdate,
     Dismiss,
+    CopyCode,
     CalendarNavigation,
     CalendarSnooze,
     CalendarJoinOnline,
@@ -117,6 +118,7 @@ internal static class ActivationPathNames
         {
             NotificationActivationPath.StoreUpdate => "store update notification",
             NotificationActivationPath.Dismiss => "notification dismiss",
+            NotificationActivationPath.CopyCode => "notification copy code",
             NotificationActivationPath.CalendarNavigation => "calendar notification navigation",
             NotificationActivationPath.CalendarSnooze => "calendar notification snooze",
             NotificationActivationPath.CalendarJoinOnline => "calendar notification join online",
