@@ -46,7 +46,8 @@ public sealed class MailIntelligenceCoordinator(
     IIntelligenceMessageContextResolver messageResolver,
     IMessenger messenger,
     IWinoAccountIntelligenceSnapshotService? entitlementService = null,
-    IApplicationConfiguration? applicationConfiguration = null)
+    IApplicationConfiguration? applicationConfiguration = null,
+    ICustomAiService? customAi = null)
     : IMailIntelligenceCoordinator, IAsyncDisposable
 {
     private readonly MailIntelligenceDatasetWriter _datasetWriter = new(applicationConfiguration);
@@ -117,6 +118,14 @@ public sealed class MailIntelligenceCoordinator(
 
     private static readonly Serilog.ILogger Logger = Serilog.Log.ForContext<MailIntelligenceCoordinator>();
 
+    private readonly CustomAiMailClassifier? _customClassifier = customAi is null ? null : new(customAi);
+
+    /// <summary>
+    /// With the user's own provider selected and signed in, classification runs on the device
+    /// instead of the server route, so labels and the daily briefing outlive the add-on.
+    /// </summary>
+    private bool IsCustomAiActive => customAi?.IsActive == true;
+
     public Task InitializeAsync()
     {
         messenger.Register<AccountSynchronizationCompleted>(this, static (recipient, message) =>
@@ -141,7 +150,7 @@ public sealed class MailIntelligenceCoordinator(
                 coordinator.StartLegacyCleanup();
             }
 
-            if (message.Entitlement.CanConsumeQuota)
+            if (message.Entitlement.CanConsumeQuota || coordinator.IsCustomAiActive)
             {
                 // Mails that arrived while the add-on could not take work were held back.
                 coordinator.DrainAllSynchronizedQueues();
@@ -286,8 +295,13 @@ public sealed class MailIntelligenceCoordinator(
         {
             var account = await accountService.GetAccountAsync(localMailAccountId).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("The account no longer exists.");
-            var context = await RequireContextAsync(localMailAccountId, cancellationToken).ConfigureAwait(false);
-            var resultKey = await RequireResultKeyAsync(context.WinoUserId, cancellationToken).ConfigureAwait(false);
+            MailIntelligenceContext? context = null;
+            IntelligenceResultKey? resultKey = null;
+            if (!IsCustomAiActive)
+            {
+                context = await RequireContextAsync(localMailAccountId, cancellationToken).ConfigureAwait(false);
+                resultKey = await RequireResultKeyAsync(context.WinoUserId, cancellationToken).ConfigureAwait(false);
+            }
 
             // Messages already processed at the current hash are not sent again.
             var alreadyProcessed = await store
@@ -452,6 +466,12 @@ public sealed class MailIntelligenceCoordinator(
             hashes.TryAdd(message.RemoteMessageId, message.ContentHash);
         }
 
+        if (batches.Context is not { } context || batches.ResultKey is not { } resultKey)
+        {
+            await SendLocalBatchAsync(batches, batch, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         for (var attempt = 0; ; attempt++)
         {
             var delay = TimeSpan.Zero;
@@ -479,17 +499,17 @@ public sealed class MailIntelligenceCoordinator(
                 {
                     var batchId = Guid.NewGuid();
                     var envelopes = envelopeBuilder.BuildBatch(
-                        batches.Context.WinoUserId, batches.Context.MailboxId, batch, transportKey);
+                        context.WinoUserId, context.MailboxId, batch, transportKey);
                     try
                     {
                         var request = new MailIntelligenceStreamRequest(
-                            batchId, batches.Language, batches.ResultKey.KeyId, batches.ResultKey.PublicKeyPem, envelopes);
+                            batchId, batches.Language, resultKey.KeyId, resultKey.PublicKeyPem, envelopes);
                         return await MailIntelligenceStreamReader.ConsumeAsync(
-                            apiClient.StreamMailIntelligenceAsync(batches.Context.MailboxId, request, cancellationToken),
-                            batches.Context.MailboxId,
+                            apiClient.StreamMailIntelligenceAsync(context.MailboxId, request, cancellationToken),
+                            context.MailboxId,
                             batchId,
                             (envelope, route, token) => resultKeys.DecryptAsync(
-                                batches.ResultKey.KeyId, envelope, batches.Context.MailboxId, route, token),
+                                resultKey.KeyId, envelope, context.MailboxId, route, token),
                             (item, token) => ImportItemAsync(batches, hashes, item, token),
                             cancellationToken).ConfigureAwait(false);
                     }
@@ -635,6 +655,56 @@ public sealed class MailIntelligenceCoordinator(
         }
 
         Publish(run);
+    }
+
+    /// <summary>
+    /// Classifies a batch with the user's own provider and imports it exactly as a server batch
+    /// would be imported, so every reader of artifacts needs no local special case.
+    /// </summary>
+    private async Task SendLocalBatchAsync(
+        BatchContext batches,
+        List<MailIntelligenceUploadEnvelopeDto> batch,
+        CancellationToken cancellationToken)
+    {
+        var run = batches.Run;
+        run.BatchStarted();
+        Publish(run, force: true);
+
+        await ImportLocalClassificationAsync(batches.Account.Id, batch, cancellationToken).ConfigureAwait(false);
+
+        foreach (var message in batch)
+        {
+            run.MessageClassified(message.RemoteMessageId);
+        }
+
+        FlushMetadata(run);
+        Publish(run, force: true);
+    }
+
+    private async Task ImportLocalClassificationAsync(
+        Guid localMailAccountId,
+        IReadOnlyList<MailIntelligenceUploadEnvelopeDto> messages,
+        CancellationToken cancellationToken)
+    {
+        if (_customClassifier is null || messages.Count == 0)
+        {
+            return;
+        }
+
+        var artifacts = await _customClassifier.ClassifyAsync(messages, cancellationToken).ConfigureAwait(false);
+
+        var hashes = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var message in messages)
+        {
+            hashes.TryAdd(message.RemoteMessageId, message.ContentHash);
+        }
+
+        await store.ImportClassificationPageAsync(localMailAccountId, artifacts, [], hashes, cancellationToken).ConfigureAwait(false);
+
+        messenger.Send(new IntelligenceMetadataChanged(
+            localMailAccountId,
+            new HashSet<string>(messages.Select(static message => message.RemoteMessageId), StringComparer.Ordinal),
+            IntelligenceMetadataChangeScope.Messages));
     }
 
     private void StopForQuota(RunState run)
@@ -871,12 +941,18 @@ public sealed class MailIntelligenceCoordinator(
     {
         var account = await accountService.GetAccountAsync(localMailAccountId).ConfigureAwait(false)
             ?? throw new InvalidOperationException("The account no longer exists.");
-        var context = await RequireContextAsync(localMailAccountId, cancellationToken).ConfigureAwait(false);
-
         var candidate = await messageResolver.FindCandidateAsync(localMailAccountId, mailUniqueId, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("The message is not available for processing.");
 
         var projection = await PrepareOneAsync(account, candidate, cancellationToken).ConfigureAwait(false);
+
+        if (IsCustomAiActive)
+        {
+            await ImportLocalClassificationAsync(localMailAccountId, [projection], cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        var context = await RequireContextAsync(localMailAccountId, cancellationToken).ConfigureAwait(false);
         var language = translationService.CurrentLanguageModel?.Code ?? "en-US";
 
         // The single-message route returns its artifacts in the response and stores nothing on
@@ -1171,7 +1247,7 @@ public sealed class MailIntelligenceCoordinator(
             return false;
         }
 
-        if (entitlementService is null)
+        if (IsCustomAiActive || entitlementService is null)
         {
             return true;
         }
@@ -1203,8 +1279,8 @@ public sealed class MailIntelligenceCoordinator(
 
     private sealed record BatchContext(
         MailAccount Account,
-        MailIntelligenceContext Context,
-        IntelligenceResultKey ResultKey,
+        MailIntelligenceContext? Context,
+        IntelligenceResultKey? ResultKey,
         string Language,
         RunState Run);
 
@@ -1267,7 +1343,8 @@ public sealed class MailIntelligenceCoordinator(
             throw new InvalidOperationException("Mail intelligence is not accepting work.");
         }
 
-        if (entitlementService is not null && !entitlementService.CurrentEntitlement.CanConsumeQuota)
+        // The local classifier answers to the user's own provider, so the add-on does not gate it.
+        if (!IsCustomAiActive && entitlementService is not null && !entitlementService.CurrentEntitlement.CanConsumeQuota)
         {
             throw new InvalidOperationException(
                 $"Mail intelligence is unavailable: {entitlementService.CurrentEntitlement.State}.");

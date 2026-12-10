@@ -41,4 +41,10 @@ public interface ICustomAiService
 
     /// <summary>Sends a tiny request and returns the model's reply, throwing with the provider's error on failure.</summary>
     Task<string> TestAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// One instruction/answer exchange whose reply must be JSON. Used where the app needs structured
+    /// output from the user's own provider rather than prose, such as mail classification.
+    /// </summary>
+    Task<string> CompleteJsonAsync(string systemPrompt, string userPrompt, CancellationToken cancellationToken = default);
 }

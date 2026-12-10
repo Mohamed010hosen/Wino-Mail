@@ -546,6 +546,9 @@ public sealed class CustomAiService(
     public Task<string> TestAsync(CancellationToken cancellationToken = default)
         => CompleteAsync("Reply with the single word OK.", "Test", jsonResponse: false, cancellationToken);
 
+    public Task<string> CompleteJsonAsync(string systemPrompt, string userPrompt, CancellationToken cancellationToken = default)
+        => CompleteAsync(systemPrompt, userPrompt, jsonResponse: true, cancellationToken);
+
     private async Task<TranslationBatchResponse?> TranslateBatchAsync(
         IReadOnlyList<MailContentSegment> batch,
         string? sourceLanguage,
