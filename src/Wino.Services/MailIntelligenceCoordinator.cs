@@ -691,7 +691,10 @@ public sealed class MailIntelligenceCoordinator(
             return;
         }
 
-        var artifacts = await _customClassifier.ClassifyAsync(messages, cancellationToken).ConfigureAwait(false);
+        // The app's own language, so the briefing headline and summary come back in the language
+        // the user reads the app in rather than the language the mail was written in.
+        var language = translationService.CurrentLanguageModel?.DisplayName ?? "English";
+        var classified = await _customClassifier.ClassifyAsync(messages, language, cancellationToken).ConfigureAwait(false);
 
         var hashes = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var message in messages)
@@ -699,7 +702,21 @@ public sealed class MailIntelligenceCoordinator(
             hashes.TryAdd(message.RemoteMessageId, message.ContentHash);
         }
 
-        await store.ImportClassificationPageAsync(localMailAccountId, artifacts, [], hashes, cancellationToken).ConfigureAwait(false);
+        await store.ImportClassificationPageAsync(
+            localMailAccountId,
+            [.. classified.Select(static item => item.Classification)],
+            [],
+            hashes,
+            cancellationToken).ConfigureAwait(false);
+
+        var enriched = classified
+            .Select(static item => item.Enrichment)
+            .OfType<EnrichmentArtifact>()
+            .ToList();
+        if (enriched.Count > 0)
+        {
+            await store.ImportEnrichmentPageAsync(localMailAccountId, enriched, [], hashes, cancellationToken).ConfigureAwait(false);
+        }
 
         messenger.Send(new IntelligenceMetadataChanged(
             localMailAccountId,
