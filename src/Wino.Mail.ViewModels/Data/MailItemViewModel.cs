@@ -457,7 +457,11 @@ public partial class MailItemViewModel : ObservableObject, IMailListItem, IMailI
 
     public string PreviewText
     {
-        get => MailCopy.PreviewText;
+        // Personal build: once the user's provider wrote a headline in the app's language, the row
+        // shows that instead of the server preview, which stays in the language the mail was written in.
+        get => string.IsNullOrWhiteSpace(MailCopy.IntelligenceMetadata?.Headline)
+            ? MailCopy.PreviewText
+            : MailCopy.IntelligenceMetadata.Headline;
         set => SetProperty(MailCopy.PreviewText, value, MailCopy, (u, n) => u.PreviewText = n);
     }
 
@@ -873,6 +877,7 @@ public partial class MailItemViewModel : ObservableObject, IMailListItem, IMailI
 
         if ((changedFlags & MailCopyChangeFlags.IntelligenceMetadata) != 0)
         {
+            Queue(nameof(PreviewText));
             Queue(nameof(IntelligenceTiles));
             Queue(nameof(HasIntelligenceTiles));
             Queue(nameof(RowIntelligenceTiles));

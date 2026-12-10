@@ -518,6 +518,9 @@ public interface IPreferencesService : INotifyPropertyChanged
     /// </summary>
     bool IsHoverActionsEnabled { get; set; }
 
+    /// <summary>Rewrites the hover buttons to Delete and Mark as read once, for installs that saved the old ones.</summary>
+    void MigrateHoverActions();
+
     /// <summary>
     /// Setting: Hover action on the left when the mail is hovered over.
     /// </summary>
