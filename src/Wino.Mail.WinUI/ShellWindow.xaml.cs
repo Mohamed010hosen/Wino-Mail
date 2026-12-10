@@ -33,6 +33,7 @@ using Wino.Mail.WinUI.Views;
 using Wino.Core.Domain.Messaging.Client.Mails;
 using Wino.Core.Domain.Messaging.Client.Shell;
 using Wino.Core.Domain.Messaging.UI;
+using Wino.Mail.ViewModels;
 using Wino.Mail.ViewModels.Shell;
 using Wino.Mail.ViewModels.Shell.Contracts;
 using Wino.Mail.WinUI.Views.Mail;
