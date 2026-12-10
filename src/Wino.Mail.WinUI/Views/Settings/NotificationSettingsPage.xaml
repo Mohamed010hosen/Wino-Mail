@@ -346,6 +346,7 @@
         <!--  Calendar reminders  -->
         <controls:SettingsExpander
             AutomationProperties.AutomationId="NotificationSettingsCalendarExpander"
+            Visibility="Collapsed"
             Description="{x:Bind ViewModel.CalendarSummary, Mode=OneWay}"
             Header="{x:Bind domain:Translator.NotificationSettings_Calendar_Title, Mode=OneTime}">
             <controls:SettingsExpander.HeaderIcon>
@@ -632,6 +633,7 @@
 
                             <controls:SettingsCard
                                 AutomationProperties.AutomationId="NotificationSettingsPageSettingsCard6"
+                                Visibility="Collapsed"
                                 Description="{x:Bind domain:Translator.NotificationSettings_Account_Calendar_Description, Mode=OneTime}"
                                 Header="{x:Bind domain:Translator.NotificationSettings_Account_Calendar_Title, Mode=OneTime}"
                                 IsEnabled="{x:Bind AreOverrideFieldsEnabled, Mode=OneWay}">

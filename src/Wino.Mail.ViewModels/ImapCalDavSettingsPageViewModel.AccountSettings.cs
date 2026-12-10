@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using Wino.Core.Domain;
 using Wino.Core.Domain.Enums;
+using Wino.Core.Domain.Models.Accounts;
 using Wino.Core.Domain.Messaging.Client.Navigation;
 using Wino.Mail.ViewModels.AccountSettings;
 using Wino.Mail.ViewModels.Data;
@@ -49,9 +50,9 @@ public partial class ImapCalDavSettingsPageViewModel
     /// <summary>An existing account keeps "Save a copy in Sent" on its Mail page.</summary>
     public bool IsAppendSentCopyOptionVisible => IsMailAdvancedOptionsVisible && IsCreateMode;
 
-    public bool IsCalDavUnusedHintVisible => IsEditMode && !IsPop3 && !IsCalDavSettingsVisible;
+    public bool IsCalDavUnusedHintVisible => IsEditMode && !IsPop3 && !IsCalDavSettingsVisible && AppModeVisibility.All.IsAvailable(WinoApplicationMode.Calendar);
 
-    public bool IsCardDavUnusedHintVisible => IsEditMode && !IsPop3 && !IsCardDavSettingsVisible;
+    public bool IsCardDavUnusedHintVisible => IsEditMode && !IsPop3 && !IsCardDavSettingsVisible && AppModeVisibility.All.IsAvailable(WinoApplicationMode.Contacts);
 
     public bool IsPendingAppMessageVisible => IsEditMode && _requestedApp != null;
 

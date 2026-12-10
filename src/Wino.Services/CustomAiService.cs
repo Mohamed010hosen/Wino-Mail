@@ -48,7 +48,14 @@ public sealed class CustomAiService(
     private const string CodexScopes = "openid profile email offline_access";
     private const string CodexOriginator = "codex_cli_rs";
     private const string CodexBaseUrl = "https://chatgpt.com/backend-api/codex/";
-    private const string CodexClientVersion = "0.99.0";
+    // The backend hides models whose minimal_client_version is newer than this, so keep it at a current Codex release.
+    private const string CodexClientVersion = "0.175.0";
+
+    private static readonly string[] CodexFallbackModels =
+    [
+        "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra",
+        "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5"
+    ];
     private const string CodexAuthClaim = "https://api.openai.com/auth";
 
     private const string KeyScope = "custom-ai";
@@ -467,6 +474,9 @@ public sealed class CustomAiService(
             .Distinct(StringComparer.Ordinal)
             .OrderBy(id => id, StringComparer.OrdinalIgnoreCase)
             .ToList();
+
+        if (ids.Count == 0 && preferencesService.AiProvider == AiProviderKind.ChatGpt)
+            ids = [.. CodexFallbackModels];
 
         return ids;
     }

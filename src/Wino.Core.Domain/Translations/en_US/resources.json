@@ -2087,7 +2087,7 @@
   "Companion_DueTasks": "DUE",
   "Companion_TaskProgressFormat": "{0} of {1}",
   "Companion_CaughtUpTitle": "You're all caught up",
-  "Companion_CaughtUpDescription": "No meetings left, inbox clear, My Day done. Wino will let you know if anything lands.",
+  "Companion_CaughtUpDescription": "Inbox clear, My Day done. Wino will let you know if anything lands.",
   "Companion_Mail": "Mail",
   "Companion_Calendar": "Calendar",
   "Companion_Contacts": "Contacts",

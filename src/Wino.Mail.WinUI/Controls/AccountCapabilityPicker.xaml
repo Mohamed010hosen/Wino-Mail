@@ -74,6 +74,7 @@
         <controls:SettingsExpander
             AutomationProperties.AccessibilityView="Raw"
             AutomationProperties.AutomationId="AccountCapabilityCalendarExpander"
+            Visibility="Collapsed"
             Description="{x:Bind Selection.CalendarDescription, Mode=OneWay}"
             Header="{x:Bind domain:Translator.ProviderSelection_UseForCalendar, Mode=OneTime}"
             IsExpanded="{x:Bind Selection.IsCalendarEnabled, Mode=OneWay}">
@@ -126,6 +127,7 @@
         <controls:SettingsExpander
             AutomationProperties.AccessibilityView="Raw"
             AutomationProperties.AutomationId="AccountCapabilityContactsExpander"
+            Visibility="Collapsed"
             Description="{x:Bind Selection.ContactDescription, Mode=OneWay}"
             Header="{x:Bind domain:Translator.ProviderSelection_UseForContacts, Mode=OneTime}"
             IsExpanded="{x:Bind Selection.IsContactEnabled, Mode=OneWay}">

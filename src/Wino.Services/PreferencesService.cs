@@ -1125,7 +1125,8 @@ public partial class PreferencesService(IConfigurationService configurationServi
 
     public bool ShowCalendarInCompanion
     {
-        get => _configurationService.Get(nameof(ShowCalendarInCompanion), true);
+        // Personal build: Calendar and People are removed, so the companion never shows them.
+        get => false;
         set => SetPropertyAndSave(nameof(ShowCalendarInCompanion), value);
     }
 
@@ -1143,7 +1144,7 @@ public partial class PreferencesService(IConfigurationService configurationServi
 
     public bool ShowFavoriteContactsInCompanion
     {
-        get => _configurationService.Get(nameof(ShowFavoriteContactsInCompanion), true);
+        get => false;
         set => SetPropertyAndSave(nameof(ShowFavoriteContactsInCompanion), value);
     }
 

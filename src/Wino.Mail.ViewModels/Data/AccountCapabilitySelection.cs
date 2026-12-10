@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Wino.Core.Domain;
 using Wino.Core.Domain.Enums;
+using Wino.Core.Domain.Models.Accounts;
 
 namespace Wino.Mail.ViewModels.Data;
 
@@ -32,7 +33,7 @@ public partial class AccountCapabilitySelection : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasAnyCapability))]
     [NotifyPropertyChangedFor(nameof(IsSelectionMissing))]
     [NotifyPropertyChangedFor(nameof(RequiresRemoteService))]
-    public partial AccountCapabilityMode CalendarMode { get; set; } = AccountCapabilityMode.Provider;
+    public partial AccountCapabilityMode CalendarMode { get; set; } = AccountCapabilityMode.Off;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsContactEnabled))]
@@ -43,7 +44,7 @@ public partial class AccountCapabilitySelection : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasAnyCapability))]
     [NotifyPropertyChangedFor(nameof(IsSelectionMissing))]
     [NotifyPropertyChangedFor(nameof(RequiresRemoteService))]
-    public partial AccountCapabilityMode ContactMode { get; set; } = AccountCapabilityMode.Provider;
+    public partial AccountCapabilityMode ContactMode { get; set; } = AccountCapabilityMode.Off;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsTaskEnabled))]
@@ -250,12 +251,25 @@ public partial class AccountCapabilitySelection : ObservableObject
 
     partial void OnCalendarModeChanged(AccountCapabilityMode value)
     {
+        // Personal build: Calendar and People are removed, so accounts never turn them on.
+        if (value != AccountCapabilityMode.Off && !AppModeVisibility.All.IsAvailable(WinoApplicationMode.Calendar))
+        {
+            CalendarMode = AccountCapabilityMode.Off;
+            return;
+        }
+
         if (value != AccountCapabilityMode.Off)
             _lastCalendarMode = value;
     }
 
     partial void OnContactModeChanged(AccountCapabilityMode value)
     {
+        if (value != AccountCapabilityMode.Off && !AppModeVisibility.All.IsAvailable(WinoApplicationMode.Contacts))
+        {
+            ContactMode = AccountCapabilityMode.Off;
+            return;
+        }
+
         if (value != AccountCapabilityMode.Off)
             _lastContactMode = value;
     }

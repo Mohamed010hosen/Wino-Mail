@@ -43,9 +43,6 @@ public sealed partial class WidgetsAndTilesService
         var mail = ready != null && modes.Mail && ready.Mail.UnreadTotal > 0
             ? new TileContent(MailTag, CreateMailTile(ready.Mail), tomorrow, null)
             : null;
-        var calendar = ready != null && modes.Calendar
-            ? CreateCalendarContent(ready, now)
-            : null;
         var tasks = ready != null && modes.Tasks && ready.Tasks.Total > 0
             ? new TileContent(TasksTag, CreateTasksTile(ready.Tasks, showDetails), tomorrow, null)
             : null;
@@ -53,7 +50,6 @@ public sealed partial class WidgetsAndTilesService
         var changes = new[]
         {
             UpdateLiveTile(AppEntryConstants.MailApplicationId, "Wino Mail", mail),
-            UpdateLiveTile(AppEntryConstants.CalendarApplicationId, "Wino Calendar", calendar),
             UpdateLiveTile(AppEntryConstants.ToDoApplicationId, "Wino To Do", tasks)
         }.OfType<string>().ToList();
 
