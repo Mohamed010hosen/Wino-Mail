@@ -5121,7 +5121,7 @@
   "CustomAi_ProviderWino": "Wino Intelligence (subscription)",
   "CustomAi_ProviderChatGpt": "ChatGPT account",
   "CustomAi_ChatGptHeader": "ChatGPT account",
-  "CustomAi_ChatGptDescription": "Uses OpenAI's Sign in with ChatGPT. Requests count against your ChatGPT plan's limits.",
+  "CustomAi_ChatGptDescription": "Signs in the way the Codex CLI does. Requests count against your ChatGPT plan's Codex limits.",
   "CustomAi_ChatGptSignIn": "Sign in with ChatGPT",
   "CustomAi_ChatGptSignOut": "Sign out",
   "CustomAi_ChatGptSigningIn": "Finish signing in in your browser…",

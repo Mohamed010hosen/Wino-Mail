@@ -22,9 +22,13 @@ namespace Wino.Services;
 
 /// <summary>
 /// Translation and summaries through the user's own AI provider: an OpenAI-compatible chat completions endpoint
-/// with an API key, or a ChatGPT account through OpenAI's Sign in with ChatGPT for open-source apps
-/// (https://developers.openai.com/siwc/token-sharing-open-source), which calls the public Responses API.
+/// with an API key, or a ChatGPT account signed in the way the Codex CLI does (the "Codex (legacy)" login other
+/// coding agents also offer), which calls the ChatGPT Codex backend.
 /// </summary>
+/// <remarks>
+/// The Codex login is not an OpenAI-sanctioned integration for third-party apps; the owner chose it knowingly for a
+/// single test account. It mirrors pi's implementation (badlogic/pi-mono, packages/ai/src/auth/oauth/openai-codex.ts).
+/// </remarks>
 public sealed class CustomAiService(
     IPreferencesService preferencesService,
     IApplicationConfiguration configuration,
@@ -36,17 +40,19 @@ public sealed class CustomAiService(
     public const string OpenAIDefaultModel = "gpt-4o-mini";
     public const string ChatGptDefaultModel = "gpt-6-luna";
 
-    private const string ChatGptAuthorizeUrl = "https://auth.openai.com/api/accounts/authorize";
-    private const string ChatGptTokenUrl = "https://auth.openai.com/api/accounts/oauth/token";
-    private const string ChatGptResource = "https://api.openai.com/v1";
-    private const string ChatGptScopes = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
-    private const string ChatGptRequiredScope = "chatgpt.tokens.use.direct";
-    private const string ChatGptDynamicClientId = "dynamic_agent_client";
-    private const string ChatGptAppName = "Wino Mail";
+    private const string CodexClientId = "app_EMoamEEZ73f0CkXaXp7hrann";
+    private const string CodexAuthorizeUrl = "https://auth.openai.com/oauth/authorize";
+    private const string CodexTokenUrl = "https://auth.openai.com/oauth/token";
+    private const int CodexCallbackPort = 1455;
+    private const string CodexRedirectUri = "http://localhost:1455/auth/callback";
+    private const string CodexScopes = "openid profile email offline_access";
+    private const string CodexOriginator = "codex_cli_rs";
+    private const string CodexBaseUrl = "https://chatgpt.com/backend-api/codex/";
+    private const string CodexClientVersion = "0.99.0";
+    private const string CodexAuthClaim = "https://api.openai.com/auth";
 
     private const string KeyScope = "custom-ai";
-    private const string ChatGptTokenAccount = "ChatGptSession";
-    private const string ChatGptClientAccount = "ChatGptClient";
+    private const string ChatGptTokenAccount = "CodexSession";
     private const int MaximumBatchCharacters = 6_000;
     private const int MaximumBatchSegments = 60;
     private const int MaximumParallelBatches = 3;
@@ -74,7 +80,7 @@ public sealed class CustomAiService(
     public void SetApiKey(string? apiKey)
         => WriteText(AiProviderKind.OpenAICompatible.ToString(), string.IsNullOrWhiteSpace(apiKey) ? null : apiKey.Trim());
 
-    public bool IsChatGptSignedIn => ReadSession() is { RefreshToken.Length: > 0 };
+    public bool IsChatGptSignedIn => ReadSession() is { RefreshToken.Length: > 0, AccountId.Length: > 0 };
 
     public string? ChatGptAccountName => ReadSession()?.Email;
 
@@ -142,75 +148,61 @@ public sealed class CustomAiService(
     private void SaveSession(ChatGptSession session)
         => WriteText(ChatGptTokenAccount, JsonSerializer.Serialize(session, CustomAiJsonContext.Default.ChatGptSession));
 
-    private ChatGptClient LoadOrCreateClient()
-    {
-        var json = ReadText(ChatGptClientAccount);
-        if (!string.IsNullOrWhiteSpace(json))
-        {
-            try
-            {
-                if (JsonSerializer.Deserialize(json, CustomAiJsonContext.Default.ChatGptClient) is { HostId.Length: > 0 } existing)
-                    return existing;
-            }
-            catch (JsonException)
-            {
-            }
-        }
-
-        var created = new ChatGptClient { HostId = $"urn:uuid:{Guid.NewGuid()}" };
-        SaveClient(created);
-        return created;
-    }
-
-    private void SaveClient(ChatGptClient client)
-        => WriteText(ChatGptClientAccount, JsonSerializer.Serialize(client, CustomAiJsonContext.Default.ChatGptClient));
-
     #endregion
 
-    #region Sign in with ChatGPT
+    #region Sign in with ChatGPT (Codex login)
 
     public async Task SignInWithChatGptAsync(CancellationToken cancellationToken = default)
     {
         if (externalLauncher is null)
             throw new InvalidOperationException("This platform cannot open the browser for ChatGPT sign-in.");
 
-        var client = LoadOrCreateClient();
         var verifier = Base64Url(RandomNumberGenerator.GetBytes(32));
         var challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
         var state = Base64Url(RandomNumberGenerator.GetBytes(16));
-        var nonce = Base64Url(RandomNumberGenerator.GetBytes(16));
-        var isRegistered = !string.IsNullOrWhiteSpace(client.ClientId);
 
-        // A raw loopback socket needs no URL reservation, unlike HttpListener on Windows.
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
+        // The Codex client only accepts localhost:1455, and a browser may resolve localhost to either loopback.
+        // A raw socket needs no URL reservation, unlike HttpListener on Windows.
+        var listeners = new List<TcpListener>();
+        foreach (var address in new[] { IPAddress.Loopback, IPAddress.IPv6Loopback })
+        {
+            try
+            {
+                var listener = new TcpListener(address, CodexCallbackPort);
+                listener.Start();
+                listeners.Add(listener);
+            }
+            catch (SocketException)
+            {
+            }
+        }
+
+        if (listeners.Count == 0)
+            throw new InvalidOperationException($"Port {CodexCallbackPort} is in use (another Codex sign-in may be open). Close it and try again.");
+
         try
         {
-            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-            var redirectUri = $"http://127.0.0.1:{port}/auth/callback";
-
             var query = new List<KeyValuePair<string, string>>
             {
-                new("client_id", isRegistered ? client.ClientId! : ChatGptDynamicClientId),
-                new("ext_agent_host_id", client.HostId),
                 new("response_type", "code"),
-                new("redirect_uri", redirectUri),
-                new("scope", ChatGptScopes),
-                new("resource", ChatGptResource),
-                new("state", state),
-                new("nonce", nonce),
+                new("client_id", CodexClientId),
+                new("redirect_uri", CodexRedirectUri),
+                new("scope", CodexScopes),
                 new("code_challenge", challenge),
                 new("code_challenge_method", "S256"),
+                new("state", state),
+                new("id_token_add_organizations", "true"),
+                new("codex_cli_simplified_flow", "true"),
+                new("originator", CodexOriginator),
             };
-            if (!isRegistered)
-                query.Add(new("agent_name_hint", ChatGptAppName));
 
-            var authorizeUri = new Uri($"{ChatGptAuthorizeUrl}?{string.Join("&", query.Select(pair => $"{pair.Key}={Uri.EscapeDataString(pair.Value)}"))}");
+            var authorizeUri = new Uri($"{CodexAuthorizeUrl}?{string.Join("&", query.Select(pair => $"{pair.Key}={Uri.EscapeDataString(pair.Value)}"))}");
             await externalLauncher.LaunchUriAsync(authorizeUri, cancellationToken).ConfigureAwait(false);
 
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromMinutes(5));
-            var callback = await WaitForCallbackAsync(listener, timeout.Token).ConfigureAwait(false);
+            var callback = await Task.WhenAny(listeners.Select(listener => WaitForCallbackAsync(listener, timeout.Token)))
+                .Unwrap().ConfigureAwait(false);
 
             if (callback.TryGetValue("error", out var error))
             {
@@ -224,40 +216,31 @@ public sealed class CustomAiService(
             if (!callback.TryGetValue("code", out var code) || string.IsNullOrWhiteSpace(code))
                 throw new InvalidOperationException("ChatGPT sign-in failed: no authorization code was returned.");
 
-            if (!isRegistered)
-            {
-                // The first sign-in registers this install as an app and returns its client id.
-                if (!callback.TryGetValue("client_id", out var issuedClientId) || string.IsNullOrWhiteSpace(issuedClientId))
-                    throw new InvalidOperationException("ChatGPT sign-in failed: OpenAI did not register this app.");
-
-                client.ClientId = issuedClientId;
-                SaveClient(client);
-            }
-
             var tokens = await RequestTokensAsync(
             [
                 new("grant_type", "authorization_code"),
-                new("client_id", client.ClientId!),
+                new("client_id", CodexClientId),
                 new("code", code),
                 new("code_verifier", verifier),
-                new("redirect_uri", redirectUri),
-                new("resource", ChatGptResource),
+                new("redirect_uri", CodexRedirectUri),
             ], cancellationToken).ConfigureAwait(false);
 
-            if (!string.IsNullOrWhiteSpace(tokens.Scope) && !tokens.Scope.Split(' ').Contains(ChatGptRequiredScope))
-                throw new InvalidOperationException("ChatGPT sign-in did not grant permission to use the ChatGPT plan.");
+            var accountId = ReadAccountId(tokens.AccessToken) ?? ReadAccountId(tokens.IdToken)
+                            ?? throw new InvalidOperationException("ChatGPT sign-in failed: the account id is missing from the token.");
 
             SaveSession(new ChatGptSession
             {
                 AccessToken = tokens.AccessToken ?? string.Empty,
                 RefreshToken = tokens.RefreshToken ?? string.Empty,
                 ExpiresAtUtc = DateTimeOffset.UtcNow.AddSeconds(tokens.ExpiresIn is > 0 ? tokens.ExpiresIn.Value : 3600),
-                Email = ReadEmailClaim(tokens.IdToken),
+                Email = ReadClaim(tokens.IdToken, "email"),
+                AccountId = accountId,
             });
         }
         finally
         {
-            listener.Stop();
+            foreach (var listener in listeners)
+                listener.Stop();
         }
     }
 
@@ -309,7 +292,7 @@ public sealed class CustomAiService(
     private static async Task<TokenResponse> RequestTokensAsync(IEnumerable<KeyValuePair<string, string>> form, CancellationToken cancellationToken)
     {
         using var content = new FormUrlEncodedContent(form);
-        using var response = await Http.PostAsync(ChatGptTokenUrl, content, cancellationToken).ConfigureAwait(false);
+        using var response = await Http.PostAsync(CodexTokenUrl, content, cancellationToken).ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
         TokenResponse? tokens = null;
@@ -330,21 +313,18 @@ public sealed class CustomAiService(
         return tokens;
     }
 
-    private async Task<string> GetChatGptAccessTokenAsync(CancellationToken cancellationToken)
+    private async Task<ChatGptSession> GetChatGptSessionAsync(CancellationToken cancellationToken)
     {
         var session = ReadSession() ?? throw new InvalidOperationException("Sign in with ChatGPT in Settings → Wino Intelligence.");
         if (session.ExpiresAtUtc > DateTimeOffset.UtcNow.AddMinutes(2) && !string.IsNullOrWhiteSpace(session.AccessToken))
-            return session.AccessToken;
+            return session;
 
         await _refreshGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             session = ReadSession() ?? throw new InvalidOperationException("Sign in with ChatGPT in Settings → Wino Intelligence.");
             if (session.ExpiresAtUtc > DateTimeOffset.UtcNow.AddMinutes(2) && !string.IsNullOrWhiteSpace(session.AccessToken))
-                return session.AccessToken;
-
-            var clientId = LoadOrCreateClient().ClientId
-                           ?? throw new InvalidOperationException("Sign in with ChatGPT again in Settings → Wino Intelligence.");
+                return session;
 
             TokenResponse tokens;
             try
@@ -352,9 +332,8 @@ public sealed class CustomAiService(
                 tokens = await RequestTokensAsync(
                 [
                     new("grant_type", "refresh_token"),
-                    new("client_id", clientId),
                     new("refresh_token", session.RefreshToken),
-                    new("resource", ChatGptResource),
+                    new("client_id", CodexClientId),
                 ], cancellationToken).ConfigureAwait(false);
             }
             catch (ChatGptAuthException exception) when (exception.Code is "invalid_grant" or "invalid_refresh_token" or "token_expired"
@@ -370,10 +349,11 @@ public sealed class CustomAiService(
                 AccessToken = tokens.AccessToken ?? string.Empty,
                 RefreshToken = string.IsNullOrWhiteSpace(tokens.RefreshToken) ? session.RefreshToken : tokens.RefreshToken,
                 ExpiresAtUtc = DateTimeOffset.UtcNow.AddSeconds(tokens.ExpiresIn is > 0 ? tokens.ExpiresIn.Value : 3600),
-                Email = ReadEmailClaim(tokens.IdToken) ?? session.Email,
+                Email = ReadClaim(tokens.IdToken, "email") ?? session.Email,
+                AccountId = ReadAccountId(tokens.AccessToken) ?? session.AccountId,
             };
             SaveSession(session);
-            return session.AccessToken;
+            return session;
         }
         finally
         {
@@ -381,10 +361,34 @@ public sealed class CustomAiService(
         }
     }
 
-    private static string? ReadEmailClaim(string? idToken)
+    private static string? ReadAccountId(string? token)
     {
-        // The token comes straight from OpenAI's token endpoint over TLS; only the display email is read from it.
-        var parts = idToken?.Split('.');
+        using var payload = ReadJwtPayload(token);
+        if (payload is null)
+            return null;
+
+        var root = payload.RootElement;
+        if (root.TryGetProperty(CodexAuthClaim, out var auth) && auth.ValueKind == JsonValueKind.Object &&
+            auth.TryGetProperty("chatgpt_account_id", out var id) && id.ValueKind == JsonValueKind.String)
+            return id.GetString();
+
+        return root.TryGetProperty("chatgpt_account_id", out var topLevel) && topLevel.ValueKind == JsonValueKind.String
+            ? topLevel.GetString()
+            : null;
+    }
+
+    private static string? ReadClaim(string? token, string name)
+    {
+        using var payload = ReadJwtPayload(token);
+        return payload is not null && payload.RootElement.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+    }
+
+    // The tokens come straight from OpenAI's token endpoint over TLS; their claims are only read, never trusted for access.
+    private static JsonDocument? ReadJwtPayload(string? token)
+    {
+        var parts = token?.Split('.');
         if (parts is not { Length: >= 2 })
             return null;
 
@@ -392,8 +396,7 @@ public sealed class CustomAiService(
         {
             var payload = parts[1].Replace('-', '+').Replace('_', '/');
             payload = payload.PadRight(payload.Length + (4 - payload.Length % 4) % 4, '=');
-            using var document = JsonDocument.Parse(Convert.FromBase64String(payload));
-            return document.RootElement.TryGetProperty("email", out var email) ? email.GetString() : null;
+            return JsonDocument.Parse(Convert.FromBase64String(payload));
         }
         catch (Exception)
         {
@@ -424,22 +427,21 @@ public sealed class CustomAiService(
 
     public async Task<IReadOnlyList<string>> GetModelsAsync(CancellationToken cancellationToken = default)
     {
-        string bearer;
-        Uri endpoint;
+        using var message = new HttpRequestMessage(HttpMethod.Get, (Uri?)null);
         if (preferencesService.AiProvider == AiProviderKind.ChatGpt)
         {
-            bearer = await GetChatGptAccessTokenAsync(cancellationToken).ConfigureAwait(false);
-            endpoint = new Uri(EnsureTrailingSlash(ChatGptResource) + "models");
+            var session = await GetChatGptSessionAsync(cancellationToken).ConfigureAwait(false);
+            message.RequestUri = new Uri($"{CodexBaseUrl}models?client_version={CodexClientVersion}");
+            AddCodexHeaders(message, session);
         }
         else
         {
-            bearer = ReadText(AiProviderKind.OpenAICompatible.ToString())
-                     ?? throw new InvalidOperationException("Add an API key first.");
-            endpoint = new Uri(new Uri(GetCompatibleBaseUrl()), "models");
+            var apiKey = ReadText(AiProviderKind.OpenAICompatible.ToString())
+                         ?? throw new InvalidOperationException("Add an API key first.");
+            message.RequestUri = new Uri(new Uri(GetCompatibleBaseUrl()), "models");
+            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
         }
 
-        using var message = new HttpRequestMessage(HttpMethod.Get, endpoint);
-        message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
         using var response = await Http.SendAsync(message, cancellationToken).ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
@@ -458,7 +460,7 @@ public sealed class CustomAiService(
         // OpenAI-compatible servers answer {"data":[{"id"}]}; Sign in with ChatGPT answers {"models":[{"slug"}]}.
         var ids = (list?.Data ?? []).Select(model => model.Id)
             .Concat((list?.Models ?? [])
-                .Where(model => model.Visibility is null or "list" && model.SupportedInApi != false)
+                .Where(model => model.Visibility is null or "list")
                 .Select(model => model.Slug))
             .Where(id => !string.IsNullOrWhiteSpace(id))
             .Select(id => id!)
@@ -608,24 +610,32 @@ public sealed class CustomAiService(
 
     private async Task<string> CompleteWithChatGptAsync(string system, string user, CancellationToken cancellationToken)
     {
-        var accessToken = await GetChatGptAccessTokenAsync(cancellationToken).ConfigureAwait(false);
+        var session = await GetChatGptSessionAsync(cancellationToken).ConfigureAwait(false);
 
+        // As pi does, the prompt goes in a leading developer item rather than top-level instructions.
         var request = new ResponsesRequest
         {
             Model = GetEffectiveModel(),
-            Instructions = system,
-            Input = [new ResponsesInputMessage { Role = "user", Content = user }],
+            Input =
+            [
+                new ResponsesInputMessage { Role = "developer", Content = [new ResponsesInputText { Text = system }] },
+                new ResponsesInputMessage { Role = "user", Content = [new ResponsesInputText { Text = user }] },
+            ],
         };
 
-        using var message = new HttpRequestMessage(HttpMethod.Post, EnsureTrailingSlash(ChatGptResource) + "responses")
+        using var message = new HttpRequestMessage(HttpMethod.Post, CodexBaseUrl + "responses")
         {
             Content = new StringContent(
                 JsonSerializer.Serialize(request, CustomAiJsonContext.Default.ResponsesRequest),
                 Encoding.UTF8,
                 "application/json"),
         };
-        message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        AddCodexHeaders(message, session);
+        message.Headers.TryAddWithoutValidation("OpenAI-Beta", "responses=experimental");
         message.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+        var requestId = Guid.NewGuid().ToString();
+        message.Headers.TryAddWithoutValidation("session-id", requestId);
+        message.Headers.TryAddWithoutValidation("x-client-request-id", requestId);
 
         using var response = await Http.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
@@ -783,6 +793,13 @@ public sealed class CustomAiService(
         return ReadErrorMessage(root.GetRawText());
     }
 
+    private static void AddCodexHeaders(HttpRequestMessage message, ChatGptSession session)
+    {
+        message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
+        message.Headers.TryAddWithoutValidation("chatgpt-account-id", session.AccountId);
+        message.Headers.TryAddWithoutValidation("originator", CodexOriginator);
+    }
+
     private static string Trim(string text) => text.Length > 300 ? text[..300] : text;
 
     private static string EnsureTrailingSlash(string url) => url.EndsWith('/') ? url : url + "/";
@@ -808,15 +825,9 @@ internal sealed class ChatGptSession
 
     [JsonPropertyName("email")]
     public string? Email { get; set; }
-}
 
-internal sealed class ChatGptClient
-{
-    [JsonPropertyName("client_id")]
-    public string? ClientId { get; set; }
-
-    [JsonPropertyName("host_id")]
-    public string HostId { get; set; } = string.Empty;
+    [JsonPropertyName("account_id")]
+    public string AccountId { get; set; } = string.Empty;
 }
 
 internal sealed class TokenResponse
@@ -832,9 +843,6 @@ internal sealed class TokenResponse
 
     [JsonPropertyName("expires_in")]
     public int? ExpiresIn { get; set; }
-
-    [JsonPropertyName("scope")]
-    public string? Scope { get; set; }
 
     [JsonPropertyName("error")]
     public string? Error { get; set; }
@@ -862,18 +870,12 @@ internal sealed class ModelListItem
 
     [JsonPropertyName("visibility")]
     public string? Visibility { get; set; }
-
-    [JsonPropertyName("supported_in_api")]
-    public bool? SupportedInApi { get; set; }
 }
 
 internal sealed class ResponsesRequest
 {
     [JsonPropertyName("model")]
     public string Model { get; set; } = string.Empty;
-
-    [JsonPropertyName("instructions")]
-    public string Instructions { get; set; } = string.Empty;
 
     [JsonPropertyName("input")]
     public List<ResponsesInputMessage> Input { get; set; } = [];
@@ -883,6 +885,24 @@ internal sealed class ResponsesRequest
 
     [JsonPropertyName("stream")]
     public bool Stream { get; set; } = true;
+
+    [JsonPropertyName("text")]
+    public ResponsesTextOptions Text { get; set; } = new();
+}
+
+internal sealed class ResponsesTextOptions
+{
+    [JsonPropertyName("verbosity")]
+    public string Verbosity { get; set; } = "low";
+}
+
+internal sealed class ResponsesInputText
+{
+    [JsonPropertyName("type")]
+    public string Type { get; set; } = "input_text";
+
+    [JsonPropertyName("text")]
+    public string Text { get; set; } = string.Empty;
 }
 
 internal sealed class ResponsesInputMessage
@@ -891,7 +911,7 @@ internal sealed class ResponsesInputMessage
     public string Role { get; set; } = string.Empty;
 
     [JsonPropertyName("content")]
-    public string Content { get; set; } = string.Empty;
+    public List<ResponsesInputText> Content { get; set; } = [];
 }
 
 internal sealed class ChatCompletionRequest
@@ -961,7 +981,6 @@ internal sealed class TranslationBatchResponse
 [JsonSerializable(typeof(TokenResponse))]
 [JsonSerializable(typeof(ModelListResponse))]
 [JsonSerializable(typeof(ChatGptSession))]
-[JsonSerializable(typeof(ChatGptClient))]
 [JsonSerializable(typeof(List<TranslationSegment>))]
 [JsonSerializable(typeof(TranslationBatchResponse))]
 internal sealed partial class CustomAiJsonContext : JsonSerializerContext;
