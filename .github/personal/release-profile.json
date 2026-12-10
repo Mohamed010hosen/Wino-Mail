@@ -1,0 +1,19 @@
+{
+  "Distribution": "Beta",
+  "PackageName": "WinoMail.Beta",
+  "Publisher": "CN=WinoMailPersonal",
+  "DisplayNames": {
+    "Mail": "Wino Mail",
+    "Calendar": "Wino Calendar",
+    "People": "Wino People",
+    "Tasks": "Wino To Do"
+  },
+  "NotificationActivatorIds": {
+    "Mail": "dde49e87-a9a1-4a1f-983b-3b54549df1a3",
+    "Calendar": "314f96b6-6d03-4290-b7a1-fa54d759cd17",
+    "People": "ed0915ed-469a-46c7-aba4-6aad41a6c4de",
+    "Tasks": "5f0962f6-47f2-4525-b493-b07849a17b27"
+  },
+  "StartupTaskActivatorId": "81279cf8-f455-473a-9fac-af91fbb652b5",
+  "WidgetProviderId": "89b3a87e-7eca-4269-8812-9ca293a0526c"
+}
