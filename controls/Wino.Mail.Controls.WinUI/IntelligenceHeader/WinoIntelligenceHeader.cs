@@ -63,6 +63,7 @@ public sealed partial class WinoIntelligenceHeader : Control
     private FontIcon? _headerIcon;
     private ContentPresenter? _headerActionsPresenter;
     private FrameworkElement? _intelligenceBody;
+    private FrameworkElement? _chipRail;
     private ContentPresenter? _bodyContentPresenter;
     private WinoMailIntelligenceTileBar? _intelligenceTileBar;
     private FrameworkElement? _factsPanel;
@@ -476,6 +477,7 @@ public sealed partial class WinoIntelligenceHeader : Control
         _headerIcon = GetTemplateChild(PartHeaderIconName) as FontIcon;
         _headerActionsPresenter = GetTemplateChild(PartHeaderActionsPresenterName) as ContentPresenter;
         _intelligenceBody = GetTemplateChild(PartIntelligenceBodyName) as FrameworkElement;
+        _chipRail = GetTemplateChild(PartChipRailName) as FrameworkElement;
         _bodyContentPresenter = GetTemplateChild(PartBodyContentPresenterName) as ContentPresenter;
         _intelligenceTileBar = GetTemplateChild(PartIntelligenceTileBarName) as WinoMailIntelligenceTileBar;
         _factsPanel = GetTemplateChild(PartFactsPanelName) as FrameworkElement;
@@ -568,6 +570,7 @@ public sealed partial class WinoIntelligenceHeader : Control
         AttachFeatureHandlers(_summaryParts, OnSummaryClicked, OnSummaryCancelClicked);
         AttachFeatureHandlers(_repliesParts, OnRepliesClicked, OnRepliesCancelClicked);
         AttachFeatureHandlers(_translateParts, OnTranslateChipClicked, OnTranslateCancelClicked);
+        if (_translateParts?.MainButton is not null) _translateParts.MainButton.RightTapped += OnTranslateChipRightTapped;
         AttachFeatureHandlers(_similarParts, OnSimilarClicked, OnSimilarCancelClicked);
         if (_suggestedRepliesList is not null) _suggestedRepliesList.ItemClick += OnSuggestedReplyItemClick;
         if (_similarMailList is not null) _similarMailList.ItemClick += OnSimilarMailItemClick;
@@ -604,6 +607,7 @@ public sealed partial class WinoIntelligenceHeader : Control
         DetachFeatureHandlers(_summaryParts, OnSummaryClicked, OnSummaryCancelClicked);
         DetachFeatureHandlers(_repliesParts, OnRepliesClicked, OnRepliesCancelClicked);
         DetachFeatureHandlers(_translateParts, OnTranslateChipClicked, OnTranslateCancelClicked);
+        if (_translateParts?.MainButton is not null) _translateParts.MainButton.RightTapped -= OnTranslateChipRightTapped;
         DetachFeatureHandlers(_similarParts, OnSimilarClicked, OnSimilarCancelClicked);
         if (_suggestedRepliesList is not null) _suggestedRepliesList.ItemClick -= OnSuggestedReplyItemClick;
         if (_similarMailList is not null) _similarMailList.ItemClick -= OnSimilarMailItemClick;
@@ -787,6 +791,7 @@ public sealed partial class WinoIntelligenceHeader : Control
         if (_bodyRoot is Border body) body.Padding = hasHostContent ? HostBodyPadding : IntelligenceBodyPadding;
 
         if (_intelligenceBody is not null) _intelligenceBody.Visibility = ToVisibility(!hasHostContent);
+        if (_chipRail is not null) _chipRail.Visibility = ToVisibility(!hasHostContent);
         if (_bodyContentPresenter is not null) _bodyContentPresenter.Visibility = ToVisibility(hasHostContent);
         if (_headerActionsPresenter is not null) _headerActionsPresenter.Visibility = ToVisibility(HeaderActions is not null);
         if (_headerIcon is null) return;
@@ -970,7 +975,9 @@ public sealed partial class WinoIntelligenceHeader : Control
                 : HasTranslationResult ? WinoIntelligenceFeatureState.Done
                 : WinoIntelligenceFeatureState.Idle,
             IsTranslateAvailable,
-            TranslateButtonText,
+            IsTranslationBusy && !string.IsNullOrWhiteSpace(TranslationStatusText) ? TranslationStatusText
+                : IsTranslationApplied ? ShowOriginalButtonText
+                : TranslateButtonText,
             hint,
             TranslationStatusText,
             TranslationCancelButtonText);
@@ -1075,6 +1082,8 @@ public sealed partial class WinoIntelligenceHeader : Control
     private void OpenPanel(WinoIntelligenceFeature feature, Control? focusTarget = null)
     {
         _openPanel = feature;
+        // The chips live on the header row, so a panel opened from a collapsed card has to expand it.
+        if (CanExpand && !IsExpanded) IsExpanded = true;
         SyncPanels();
         if (focusTarget is not null) DispatcherQueue.TryEnqueue(() => focusTarget.Focus(FocusState.Programmatic));
     }
@@ -1226,7 +1235,26 @@ public sealed partial class WinoIntelligenceHeader : Control
         else OpenPanel(WinoIntelligenceFeature.FindSimilarMail, _similarCloseButton);
     }
 
-    private void OnTranslateChipClicked(object sender, RoutedEventArgs e) => OpenPanel(TranslationFeature, _translateCloseButton);
+    // One click translates into the selected target language (source auto-detected) or toggles back to the original.
+    // The language panel stays reachable with a right click, or opens while a translation runs so it can be canceled.
+    private void OnTranslateChipClicked(object sender, RoutedEventArgs e)
+    {
+        if (!IsTranslateAvailable) return;
+        if (IsTranslationBusy)
+        {
+            OpenPanel(TranslationFeature, _translateCloseButton);
+            return;
+        }
+        ActionInvoked?.Invoke(this, new WinoIntelligenceActionEventArgs(WinoIntelligenceAction.Translate));
+    }
+
+    private void OnTranslateChipRightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        if (!IsTranslateAvailable) return;
+        e.Handled = true;
+        OpenPanel(TranslationFeature, _translateCloseButton);
+    }
+
     private void OnSummaryCancelClicked(object sender, RoutedEventArgs e) => CancelFeature(WinoIntelligenceFeature.Summary);
     private void OnRepliesCancelClicked(object sender, RoutedEventArgs e) => CancelFeature(WinoIntelligenceFeature.SuggestedReplies);
     private void OnSimilarCancelClicked(object sender, RoutedEventArgs e) => CancelFeature(WinoIntelligenceFeature.FindSimilarMail);

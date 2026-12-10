@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Serilog;
 using Wino.Core.Domain;
+using Wino.Core.Domain.Entities.Mail;
 using Wino.Core.Domain.Enums;
 using Wino.Core.Domain.Messaging.UI;
 using Wino.Core.Domain.Models.Folders;
@@ -20,10 +21,14 @@ public partial class MailAppShellViewModel
     /// <summary>The virtual folders of the last menu build, in their shared order.</summary>
     private IReadOnlyList<ResolvedVirtualFolder> _virtualFolders = [];
 
+    private const string UnreadVirtualFolderSeededKey = "Personal_UnreadVirtualFolderSeeded";
+
     private async Task<IReadOnlyList<ResolvedVirtualFolder>> LoadVirtualFoldersAsync()
     {
         try
         {
+            await SeedUnreadVirtualFolderAsync().ConfigureAwait(false);
+
             var definitions = await _virtualFolderService.GetAllAsync().ConfigureAwait(false);
             var resolutions = await _virtualFolderService.ResolveAllAsync(definitions).ConfigureAwait(false);
 
@@ -41,6 +46,41 @@ public partial class MailAppShellViewModel
             Log.Error(ex, "Could not load the virtual folders for the Mail pane.");
             return _virtualFolders;
         }
+    }
+
+    /// <summary>
+    /// Creates the "All unread" virtual folder once, matching the editor's preset. It is seeded only once so a user
+    /// who deletes it does not get it back.
+    /// </summary>
+    private async Task SeedUnreadVirtualFolderAsync()
+    {
+        if (_configurationService.Get(UnreadVirtualFolderSeededKey, false))
+            return;
+
+        _configurationService.Set(UnreadVirtualFolderSeededKey, true);
+
+        var folder = new VirtualFolder
+        {
+            Name = Translator.VirtualFolderEditor_PresetUnread,
+            Icon = AccountGroupIcon.Mail,
+            IsAllAccounts = true,
+            SourceKind = VirtualFolderSourceKind.AllFolders,
+            IncludeSubfolders = true,
+            IncludeJunkDeletedDrafts = false,
+            MatchMode = MailFilterMatchMode.All
+        };
+
+        List<VirtualFolderCondition> conditions =
+        [
+            new VirtualFolderCondition
+            {
+                Field = MailFilterConditionField.IsUnread,
+                Operator = MailFilterConditionOperator.Equals,
+                Value = bool.TrueString
+            }
+        ];
+
+        await _virtualFolderService.SaveAsync(new VirtualFolderDefinition(folder, conditions, [], [])).ConfigureAwait(false);
     }
 
     /// <summary>The tree's top block: every virtual folder that no account placed in its own folder list.</summary>
