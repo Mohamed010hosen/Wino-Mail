@@ -23,6 +23,10 @@ public partial class PreferencesService(IConfigurationService configurationServi
 {
     private const string LegacyRenderImagesKey = "RenderImages";
 
+    // Personal build: the mail row used to show Archive and Flag. The saved settings are rewritten
+    // once, so a row shows Delete and Mark as read; a later change in Settings is left alone.
+    private const string HoverActionsMigratedKey = "HoverActionsMigrated";
+
     private readonly IConfigurationService _configurationService = configurationService;
     private readonly IMessenger _messenger = messenger;
 
@@ -418,6 +422,17 @@ public partial class PreferencesService(IConfigurationService configurationServi
     {
         get => _configurationService.Get(nameof(IsHoverActionsEnabled), true);
         set => SetPropertyAndSave(nameof(IsHoverActionsEnabled), value);
+    }
+
+    public void MigrateHoverActions()
+    {
+        if (_configurationService.Get(HoverActionsMigratedKey, false))
+            return;
+
+        LeftHoverAction = MailOperation.None;
+        CenterHoverAction = MailOperation.SoftDelete;
+        RightHoverAction = MailOperation.MarkAsRead;
+        _configurationService.Set(HoverActionsMigratedKey, true);
     }
 
     public MailOperation LeftHoverAction

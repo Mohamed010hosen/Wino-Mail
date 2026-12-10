@@ -507,6 +507,7 @@ public partial class MailListPageViewModel : MailBaseViewModel,
     public override void OnNavigatedTo(NavigationMode mode, object? parameters)
     {
         base.OnNavigatedTo(mode, parameters);
+        PreferencesService.MigrateHoverActions();
         StartDayChangeWatch();
     }
 
