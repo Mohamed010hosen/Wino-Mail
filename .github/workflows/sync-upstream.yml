@@ -1,0 +1,73 @@
+name: Sync upstream
+
+# Opens a pull request with the upstream project's changes. Merging it stays a manual decision:
+# the personal build changes sit on top of upstream and may need resolving by hand.
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      # A personal access token in SYNC_TOKEN makes the pushed branch trigger the build workflow,
+      # which a push by the repository token cannot do. Without it the branch and the pull request
+      # are still created, and the build is started from that branch by hand.
+      GH_TOKEN: ${{ secrets.SYNC_TOKEN != '' && secrets.SYNC_TOKEN || github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_TOKEN != '' && secrets.SYNC_TOKEN || github.token }}
+
+      - name: Merge upstream
+        id: merge
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git remote add upstream https://github.com/bkaankose/Wino-Mail.git
+          git fetch --no-tags upstream main
+
+          if git merge-base --is-ancestor upstream/main HEAD; then
+            echo 'Nothing new upstream.'
+            exit 0
+          fi
+
+          branch="sync/upstream-$(date -u +%Y%m%d)"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          git checkout -b "$branch"
+
+          if ! git merge --no-edit upstream/main; then
+            git merge --abort
+            echo "conflict=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git push origin "$branch"
+
+      - name: Open the pull request
+        if: steps.merge.outputs.branch != '' && steps.merge.outputs.conflict != 'true'
+        run: |
+          set -euo pipefail
+          branch='${{ steps.merge.outputs.branch }}'
+          body='Merges the latest commit from bkaankose/Wino-Mail. The personal build changes sit on top of it, so read the checks and test the installer before merging: upstream changes to the reader, the AI provider settings or the package manifest need a hand fix.'
+          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" --title "Upstream sync $(date -u +%Y-%m-%d)" --body "$body"
+
+      # A conflict cannot be resolved automatically: upstream and this fork changed the same
+      # lines, and the scheduled run leaves main untouched.
+      - name: Report a conflicting sync
+        if: steps.merge.outputs.conflict == 'true'
+        run: |
+          set -euo pipefail
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "Upstream sync needs a manual merge ($(date -u +%Y-%m-%d))" --body "The scheduled upstream sync could not merge bkaankose/Wino-Mail into main because both sides changed the same lines. Merge upstream/main by hand on a branch, resolve the conflicts, and open a pull request."

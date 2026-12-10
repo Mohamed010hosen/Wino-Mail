@@ -17,6 +17,8 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 150
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     env:
       PROJECT: src/Wino.Mail.WinUI/Wino.Mail.WinUI.csproj
       OUT: ${{ github.workspace }}\out
@@ -47,6 +49,12 @@ jobs:
           "VERSION=$($xml.Package.Identity.Version)" >> $env:GITHUB_ENV
           Select-String -Path $manifest -Pattern '<Identity' -Context 0,3
 
+      # The release job tags with the version the artifact carries, so the two never drift.
+      - name: Read package version
+        id: version
+        shell: pwsh
+        run: echo "version=$($env:VERSION)" >> $env:GITHUB_OUTPUT
+
       - name: Prepare signing certificate
         shell: pwsh
         env:
@@ -56,6 +64,11 @@ jobs:
           New-Item -ItemType Directory -Force $env:OUT | Out-Null
           $pfx = Join-Path $env:RUNNER_TEMP 'signing.pfx'
           $cer = Join-Path $env:OUT 'WinoMailPersonal.cer'
+          # A half-configured stable certificate would silently fall back to a fresh self-signed
+          # one every run, which is the problem the secrets exist to avoid.
+          if ([bool]$env:PFX_BASE64 -xor [bool]$env:PFX_PASSWORD) {
+            throw 'Set both WINO_SIGNING_PFX_BASE64 and WINO_SIGNING_PFX_PASSWORD, or neither.'
+          }
           if ($env:PFX_BASE64) {
             # A stable certificate from repository secrets only needs to be trusted once.
             [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_BASE64))
@@ -109,3 +122,32 @@ jobs:
           name: WinoMail-${{ env.VERSION }}-x64
           path: out/dist/*
           retention-days: 30
+
+  # Every merge to main becomes a download page that outlives the artifact.
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: WinoMail-${{ needs.build.outputs.version }}-x64
+          path: dist
+
+      - name: Pack the installer folder
+        run: |
+          set -euo pipefail
+          (cd dist && zip -q "WinoMail_${{ needs.build.outputs.version }}_x64.zip" *)
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.build.outputs.version }}
+          name: Wino Mail personal ${{ needs.build.outputs.version }}
+          body: |
+            Personal Windows build of Wino Mail for IMAP accounts.
+
+            Download the zip, unzip it, then run Install.ps1 to trust the signing certificate and install or update the app.
+          files: dist/WinoMail_${{ needs.build.outputs.version }}_x64.zip
