@@ -1391,6 +1391,24 @@ public partial class PreferencesService(IConfigurationService configurationServi
         set => SetPropertyAndSave(nameof(AiSummarizeLanguageCode), string.IsNullOrWhiteSpace(value) ? "en-US" : value.Trim());
     }
 
+    public AiProviderKind AiProvider
+    {
+        get => _configurationService.Get(nameof(AiProvider), AiProviderKind.Wino);
+        set => SetPropertyAndSave(nameof(AiProvider), value);
+    }
+
+    public string CustomAiBaseUrl
+    {
+        get => _configurationService.Get(nameof(CustomAiBaseUrl), string.Empty);
+        set => SetPropertyAndSave(nameof(CustomAiBaseUrl), value?.Trim() ?? string.Empty);
+    }
+
+    public string CustomAiModel
+    {
+        get => _configurationService.Get(nameof(CustomAiModel), string.Empty);
+        set => SetPropertyAndSave(nameof(CustomAiModel), value?.Trim() ?? string.Empty);
+    }
+
     public CalendarSettings GetCurrentCalendarSettings()
     {
         var workingDays = GetDaysBetween(WorkingDayStart, WorkingDayEnd);

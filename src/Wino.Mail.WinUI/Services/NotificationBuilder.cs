@@ -13,6 +13,7 @@ using Windows.Data.Xml.Dom;
 using Windows.UI.Notifications;
 using Windows.UI.StartScreen;
 using Wino.Core.Domain;
+using Wino.Core.Domain.Misc;
 using Wino.Core.Domain.Entities.Calendar;
 using Wino.Core.Domain.Entities.Mail;
 using Wino.Core.Domain.Entities.Shared;
@@ -747,6 +748,14 @@ public class NotificationBuilder : INotificationBuilder
                 continue;
 
             builder.AddButton(CreateMailNotificationActionButton(action, mailItem.UniqueId));
+        }
+
+        // A sign-in or verification code gets a Copy code button, unless the toast may not show the mail's content.
+        if (!hidesContent && settings.Content != MailNotificationContent.Nothing &&
+            (VerificationCodeExtractor.TryExtract(mailItem.Subject) ?? VerificationCodeExtractor.TryExtract(mailItem.PreviewText)) is { } code)
+        {
+            builder.AddButton(CreateButton(string.Format(Translator.Notification_CopyCode, code), "copy")
+                .AddArgument(Constants.ToastCopyCodeKey, code));
         }
 
         builder.AddButton(CreateDismissButton());

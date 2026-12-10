@@ -120,6 +120,7 @@ public static class ServicesContainerSetup
         services.AddSingleton<IIntelligenceMessageContextResolver, IntelligenceMessageContextResolver>();
         services.AddSingleton<IMailIntelligenceCoordinator, MailIntelligenceCoordinator>();
         services.AddSingleton<MailIntelligenceEnvelopeBuilder>();
+        services.AddSingleton<ICustomAiService, CustomAiService>();
         services.AddSingleton<IWinoIntelligenceCoordinator, WinoIntelligenceCoordinator>();
         services.AddSingleton<IIntelligenceCoverageHandoff, IntelligenceCoverageHandoff>();
         services.AddSingleton<MailIntelligenceStore>();

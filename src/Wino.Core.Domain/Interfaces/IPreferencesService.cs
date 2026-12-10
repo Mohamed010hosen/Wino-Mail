@@ -704,6 +704,21 @@ public interface IPreferencesService : INotifyPropertyChanged
     /// </summary>
     string AiSummarizeLanguageCode { get; set; }
 
+    /// <summary>
+    /// Setting: Service that runs translation and summaries.
+    /// </summary>
+    AiProviderKind AiProvider { get; set; }
+
+    /// <summary>
+    /// Setting: Base URL of the OpenAI-compatible endpoint. Empty uses the provider default.
+    /// </summary>
+    string CustomAiBaseUrl { get; set; }
+
+    /// <summary>
+    /// Setting: Model name for the custom provider. Empty uses the provider default.
+    /// </summary>
+    string CustomAiModel { get; set; }
+
     #endregion
 
     #region Shell

@@ -15,7 +15,7 @@ public static partial class VerificationCodeExtractor
     /// <summary>How far from the keyword a candidate token may sit and still belong to it.</summary>
     private const int ContextWindow = 80;
 
-    [GeneratedRegex(@"\b(verification|confirmation|security|one[- ]?time|access|login|sign[- ]?in|passcode|otp|pin|2fa|code)\b",
+    [GeneratedRegex(@"\b(verification|confirmation|security|one[- ]?time|access|login|sign[- ]?in|passcode|otp|pin|2fa|code|رمز|كود|التحقق|تحقق|الدخول)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex KeywordRegex();
 

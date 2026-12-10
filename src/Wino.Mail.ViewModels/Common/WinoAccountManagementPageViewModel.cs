@@ -348,7 +348,8 @@ public partial class WinoAccountManagementPageViewModel : CoreBaseViewModel,
                                                IWinoLogger? logger = null,
                                                IMicrosoftStoreService? storeService = null,
                                                IWinoStorePurchaseRedeemService? storeRedeemService = null,
-                                               IWinoAppStorePurchaseService? appStorePurchases = null) : base(messenger)
+                                               IWinoAppStorePurchaseService? appStorePurchases = null,
+                                               ICustomAiService? customAi = null) : base(messenger)
     {
         _profileService = profileService;
         _dialogService = dialogService;
@@ -366,6 +367,7 @@ public partial class WinoAccountManagementPageViewModel : CoreBaseViewModel,
         _storeService = storeService;
         _storeRedeemService = storeRedeemService;
         _appStorePurchases = appStorePurchases;
+        InitializeCustomAi(customAi);
 
         _aiPackAddOn = CreateAddOnItem(WinoAddOnProductType.AI_PACK);
         _unlimitedAccountsAddOn = CreateAddOnItem(WinoAddOnProductType.UNLIMITED_ACCOUNTS);
