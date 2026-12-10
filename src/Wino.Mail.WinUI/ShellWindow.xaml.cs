@@ -33,6 +33,7 @@ using Wino.Mail.WinUI.Views;
 using Wino.Core.Domain.Messaging.Client.Mails;
 using Wino.Core.Domain.Messaging.Client.Shell;
 using Wino.Core.Domain.Messaging.UI;
+using Wino.Mail.ViewModels;
 using Wino.Mail.ViewModels.Shell;
 using Wino.Mail.ViewModels.Shell.Contracts;
 using Wino.Mail.WinUI.Views.Mail;
@@ -87,6 +88,8 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
     private bool _isBackButtonVisibilityReady;
     private bool _isSynchronizingTitleBarSearch;
     private bool _hasDailyBriefingAccess;
+
+    private ICustomAiService CustomAiService { get; } = WinoApplication.Current.Services.GetRequiredService<ICustomAiService>();
     private ISearchHistoryService SearchHistoryService { get; } = WinoApplication.Current.Services.GetRequiredService<ISearchHistoryService>();
     private bool _isPreparedForClose;
     private bool _isCloseRequestInProgress;
@@ -507,7 +510,7 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
     {
         DispatcherQueue.TryEnqueue(() =>
         {
-            _hasDailyBriefingAccess = message.Entitlement.CanAccessSurfaces;
+            _hasDailyBriefingAccess = DailyBriefingAvailability.IsAvailable(message.Entitlement.CanAccessSurfaces, CustomAiService);
             if (!_hasDailyBriefingAccess)
             {
                 SidePaneHost.Close(ShellSidePaneKind.DailyBriefing);
@@ -518,7 +521,7 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
             SynchronizeTitleBarSearchBox();
         });
 
-        if (message.Entitlement.CanAccessSurfaces)
+        if (_hasDailyBriefingAccess)
             _ = RefreshDailyBriefingStateAsync();
     }
 
@@ -721,7 +724,7 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
         try
         {
             var entitlement = await EntitlementService.GetEntitlementAsync().ConfigureAwait(false);
-            var hasAccess = entitlement.CanAccessSurfaces;
+            var hasAccess = DailyBriefingAvailability.IsAvailable(entitlement.CanAccessSurfaces, CustomAiService);
             var eligible = hasAccess
                 ? await LocalIntelligenceService.GetEligibleAccountsAsync().ConfigureAwait(false)
                 : [];

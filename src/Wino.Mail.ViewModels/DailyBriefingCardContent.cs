@@ -63,15 +63,23 @@ public readonly record struct DailyBriefingShellState(bool IsAvailable, bool Has
 /// </summary>
 public static class DailyBriefingAvailability
 {
+    /// <summary>
+    /// The add-on, or the user's own AI provider: artifacts come from one backend or the other, and
+    /// the briefing reads the same local store either way.
+    /// </summary>
+    public static bool IsAvailable(bool canAccessSurfaces, ICustomAiService? customAi)
+        => canAccessSurfaces || customAi?.IsActive == true;
+
     public static async Task<DailyBriefingShellState> ReadAsync(
         IWinoAccountIntelligenceSnapshotService entitlements,
         ILocalIntelligenceService localIntelligence,
+        ICustomAiService? customAi = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entitlements);
         ArgumentNullException.ThrowIfNull(localIntelligence);
         var entitlement = await entitlements.GetEntitlementAsync(cancellationToken).ConfigureAwait(false);
-        if (!entitlement.CanAccessSurfaces) return DailyBriefingShellState.Unavailable;
+        if (!IsAvailable(entitlement.CanAccessSurfaces, customAi)) return DailyBriefingShellState.Unavailable;
         var eligible = await localIntelligence.GetEligibleAccountsAsync(cancellationToken).ConfigureAwait(false);
         if (eligible.Count == 0) return new DailyBriefingShellState(true, false);
         var unseen = await localIntelligence.GetUnseenStateAsync(cancellationToken).ConfigureAwait(false);

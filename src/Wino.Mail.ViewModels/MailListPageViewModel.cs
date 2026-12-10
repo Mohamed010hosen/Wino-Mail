@@ -85,6 +85,7 @@ public partial class MailListPageViewModel : MailBaseViewModel,
 
     public MailListStore MailCollection { get; } = new();
     private readonly IWinoAccountIntelligenceSnapshotService? _entitlementService;
+    private readonly ICustomAiService? _customAiService;
 
     [ObservableProperty]
     public partial MailListProjectionOptions MailListOptions { get; set; } = new();
@@ -420,7 +421,8 @@ public partial class MailListPageViewModel : MailBaseViewModel,
                                  ISenderBlockService senderBlocks = null,
                                  IScheduledSendService scheduledSends = null,
                                  IMailFollowUpService followUps = null,
-                                 IAdvancedSearchService advancedSearch = null) : base(messenger)
+                                 IAdvancedSearchService advancedSearch = null,
+                                 ICustomAiService customAiService = null) : base(messenger)
     {
         _virtualFolderService = virtualFolderService;
         _advancedSearch = advancedSearch;
@@ -434,6 +436,7 @@ public partial class MailListPageViewModel : MailBaseViewModel,
         _ = _ignoredThreads?.InitializeAsync();
         ShellMenuProvider = shellMenuProvider;
         _appLockService = appLockService;
+        _customAiService = customAiService;
 
         _winoLogger = winoLogger;
         _accountService = accountService;
@@ -487,7 +490,7 @@ public partial class MailListPageViewModel : MailBaseViewModel,
     {
         var item = new MailItemViewModel(mailCopy, CurrentAccountNicknamePosition)
         {
-            CanShowIntelligence = _entitlementService?.CurrentEntitlement.CanAccessSurfaces == true
+            CanShowIntelligence = _entitlementService?.CurrentEntitlement.CanAccessSurfaces == true || _customAiService?.IsActive == true
         };
 
         ApplySnoozeState(item);
