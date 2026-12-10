@@ -422,7 +422,7 @@ public partial class PreferencesService(IConfigurationService configurationServi
 
     public MailOperation LeftHoverAction
     {
-        get => _configurationService.Get(nameof(LeftHoverAction), MailOperation.Archive);
+        get => _configurationService.Get(nameof(LeftHoverAction), MailOperation.None);
         set => SetPropertyAndSave(nameof(LeftHoverAction), value);
     }
 
@@ -434,7 +434,7 @@ public partial class PreferencesService(IConfigurationService configurationServi
 
     public MailOperation RightHoverAction
     {
-        get => _configurationService.Get(nameof(RightHoverAction), MailOperation.SetFlag);
+        get => _configurationService.Get(nameof(RightHoverAction), MailOperation.MarkAsRead);
         set => SetPropertyAndSave(nameof(RightHoverAction), value);
     }
 
