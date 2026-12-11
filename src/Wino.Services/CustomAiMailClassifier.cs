@@ -39,21 +39,19 @@ internal sealed class CustomAiMailClassifier(ICustomAiService customAi)
         "priority: urgent when the sender needs an answer or an action today, high for a deadline or a payment that matters, otherwise normal.\n" +
         "briefing: true when the message belongs in a short daily briefing: a person writing to the recipient, a bill, a booking or a delivery that needs attention. " +
         "False for newsletters, promotions, automated notifications and receipts that need nothing.\n" +
-        "headline: one sentence, at most 120 characters, saying what the message is about.\n" +
-        "summary: two or three sentences with the concrete facts a reader needs, such as dates, amounts, names and what is asked of them. " +
-        "Both are empty when briefing is false.\n" +
+        "headline: always, for every message, one sentence of at most 120 characters saying what the message is about.\n" +
+        "summary: always, for every message, two or three sentences with the concrete facts a reader needs, such as dates, amounts, names and what is asked of them.\n" +
         "Return exactly one item per message, in the order given, and copy each id unchanged.";
 
     public async Task<IReadOnlyList<ClassifiedMail>> ClassifyAsync(
         IReadOnlyList<MailIntelligenceUploadEnvelopeDto> messages,
-        string language,
         CancellationToken cancellationToken = default)
     {
         var results = new List<ClassifiedMail>(messages.Count);
 
         foreach (var chunk in messages.Chunk(MessagesPerRequest))
         {
-            results.AddRange(await ClassifyChunkAsync(chunk, language, cancellationToken).ConfigureAwait(false));
+            results.AddRange(await ClassifyChunkAsync(chunk, cancellationToken).ConfigureAwait(false));
         }
 
         return results;
@@ -61,7 +59,6 @@ internal sealed class CustomAiMailClassifier(ICustomAiService customAi)
 
     private async Task<IReadOnlyList<ClassifiedMail>> ClassifyChunkAsync(
         MailIntelligenceUploadEnvelopeDto[] chunk,
-        string language,
         CancellationToken cancellationToken)
     {
         var byId = new Dictionary<string, MailIntelligenceUploadEnvelopeDto>(StringComparer.Ordinal);
@@ -70,7 +67,7 @@ internal sealed class CustomAiMailClassifier(ICustomAiService customAi)
             byId.TryAdd(message.RemoteMessageId, message);
         }
 
-        var reply = await customAi.CompleteJsonAsync(SystemPrompt, BuildUserPrompt(chunk, language), cancellationToken).ConfigureAwait(false);
+        var reply = await customAi.CompleteJsonAsync(SystemPrompt, BuildUserPrompt(chunk), cancellationToken).ConfigureAwait(false);
         var completedUtc = DateTime.UtcNow;
         var classified = new Dictionary<string, ClassifiedMail>(StringComparer.Ordinal);
 
@@ -84,7 +81,7 @@ internal sealed class CustomAiMailClassifier(ICustomAiService customAi)
                 var includeInBriefing = ReadBriefing(item);
                 classified[id] = new ClassifiedMail(
                     new ClassificationArtifact(key, ReadLabels(item), ReadPriority(item), [], includeInBriefing, completedUtc),
-                    ReadEnrichment(item, key, includeInBriefing, completedUtc));
+                    ReadEnrichment(item, key, completedUtc));
             }
         }
 
@@ -103,10 +100,10 @@ internal sealed class CustomAiMailClassifier(ICustomAiService customAi)
                 null))];
     }
 
-    private static string BuildUserPrompt(IReadOnlyList<MailIntelligenceUploadEnvelopeDto> messages, string language)
+    private static string BuildUserPrompt(IReadOnlyList<MailIntelligenceUploadEnvelopeDto> messages)
     {
         var prompt = new StringBuilder();
-        prompt.Append("Write every headline and summary in ").Append(language).AppendLine(".");
+        prompt.AppendLine("Write every headline and summary in Arabic, even when the message is in another language.");
         prompt.AppendLine("Messages:");
         foreach (var message in messages)
         {
@@ -184,16 +181,10 @@ internal sealed class CustomAiMailClassifier(ICustomAiService customAi)
         => item.TryGetProperty("briefing", out var briefing) && briefing.ValueKind == JsonValueKind.True;
 
     /// <summary>
-    /// The headline and summary the briefing card and the reader header show. Only a message
-    /// chosen for the briefing gets one, so a newsletter stays a chip with no prose.
+    /// The headline and summary shown under the subject and in the briefing card. Every message gets one.
     /// </summary>
-    private static EnrichmentArtifact? ReadEnrichment(JsonElement item, MailArtifactKey key, bool includeInBriefing, DateTime completedUtc)
+    private static EnrichmentArtifact? ReadEnrichment(JsonElement item, MailArtifactKey key, DateTime completedUtc)
     {
-        if (!includeInBriefing)
-        {
-            return null;
-        }
-
         var headline = ReadText(item, "headline");
         var summary = ReadText(item, "summary");
         if (headline.Length == 0 && summary.Length == 0)

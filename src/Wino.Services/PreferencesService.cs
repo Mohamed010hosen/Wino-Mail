@@ -426,6 +426,11 @@ public partial class PreferencesService(IConfigurationService configurationServi
 
     public void MigrateHoverActions()
     {
+        // Personal build: summaries are read in Arabic. The old default was en-US and was saved on
+        // the first run, so an install that never picked a language is moved to Arabic once.
+        if (_configurationService.Get(nameof(AiSummarizeLanguageCode), "ar-SA") == "en-US")
+            AiSummarizeLanguageCode = "ar-SA";
+
         if (_configurationService.Get(HoverActionsMigratedKey, false))
             return;
 
@@ -1403,8 +1408,8 @@ public partial class PreferencesService(IConfigurationService configurationServi
 
     public string AiSummarizeLanguageCode
     {
-        get => _configurationService.Get(nameof(AiSummarizeLanguageCode), "en-US");
-        set => SetPropertyAndSave(nameof(AiSummarizeLanguageCode), string.IsNullOrWhiteSpace(value) ? "en-US" : value.Trim());
+        get => _configurationService.Get(nameof(AiSummarizeLanguageCode), "ar-SA");
+        set => SetPropertyAndSave(nameof(AiSummarizeLanguageCode), string.IsNullOrWhiteSpace(value) ? "ar-SA" : value.Trim());
     }
 
     public AiProviderKind AiProvider

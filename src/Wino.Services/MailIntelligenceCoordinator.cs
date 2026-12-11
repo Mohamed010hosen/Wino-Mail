@@ -691,10 +691,7 @@ public sealed class MailIntelligenceCoordinator(
             return;
         }
 
-        // The app's own language, so the briefing headline and summary come back in the language
-        // the user reads the app in rather than the language the mail was written in.
-        var language = translationService.CurrentLanguageModel?.DisplayName ?? "English";
-        var classified = await _customClassifier.ClassifyAsync(messages, language, cancellationToken).ConfigureAwait(false);
+        var classified = await _customClassifier.ClassifyAsync(messages, cancellationToken).ConfigureAwait(false);
 
         var hashes = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var message in messages)
