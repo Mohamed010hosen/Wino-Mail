@@ -167,13 +167,6 @@ public static class SettingsNavigationInfoProvider
                 Translator.SettingsStorage_Description,
                 WinoIconGlyph.Storage,
                 searchKeywords: Translator.SettingsSearch_Storage_Keywords),
-            // Personal build: no Wino Account, Calendar or People settings.
-            new(null, Translator.SettingsOptions_ToDoSection, string.Empty, WinoIconGlyph.CheckmarkCircle, isSeparator: true),
-            new(WinoPage.ToDoPreferenceSettingsPage,
-                Translator.ToDoSettings_Title,
-                Translator.ToDoSettings_Description,
-                WinoIconGlyph.Settings,
-                searchKeywords: Translator.ToDoSettings_SearchKeywords)
         ];
     }
 

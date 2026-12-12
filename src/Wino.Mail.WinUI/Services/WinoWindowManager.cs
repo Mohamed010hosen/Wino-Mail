@@ -1,3 +1,4 @@
+using Wino.Core.Domain.Models.Platform;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -8,7 +9,9 @@ using Microsoft.UI.Xaml;
 using Serilog;
 using WinUIEx;
 using Wino.Core.Domain.Interfaces;
+using Wino.Mail.Rendering;
 using Wino.Mail.WinUI.Interfaces;
+using Wino.Tuval;
 using Wino.Mail.WinUI.Models;
 
 namespace Wino.Mail.WinUI.Services;
@@ -24,20 +27,25 @@ public partial class WinoWindowManager : IWinoWindowManager
     private const uint NormalPriorityClass = 0x20;
     private const uint IdlePriorityClass = 0x40;
 
+    private readonly MailWindowActivity _activity;
+    private readonly MailEngineHost _mailEngine;
     private readonly object _syncLock = new();
     // The theme service depends on the window manager, so it is resolved lazily here.
     private readonly Lazy<INewThemeService> _themeService;
     private readonly Dictionary<(WinoWindowKind Kind, string Name), WindowEx> _windows = [];
     private readonly Dictionary<WindowEx, (WinoWindowKind Kind, string Name)> _windowKeys = [];
+    private readonly Dictionary<WindowEx, AppWindow> _appWindows = [];
     private readonly HashSet<WindowEx> _visibleWindows = [];
     private int _backgroundModeEpoch;
     private bool _isBackgroundResourceSavingEnabled;
 
     public WindowEx? ActiveWindow { get; private set; }
 
-    public WinoWindowManager(Lazy<INewThemeService> themeService)
+    public WinoWindowManager(Lazy<INewThemeService> themeService, MailWindowActivity activity, MailEngineHost mailEngine)
     {
         _themeService = themeService;
+        _activity = activity;
+        _mailEngine = mailEngine;
     }
 
     public async Task<WindowEx> ShowThemedWindowAsync(WinoWindowKind kind, Func<WindowEx> factory, string? name = null)
@@ -206,6 +214,35 @@ public partial class WinoWindowManager : IWinoWindowManager
         _windowKeys[window] = key;
         window.Activated += WindowActivated;
         window.Closed += WindowClosed;
+        var appWindow = window.AppWindow;
+        _appWindows[window] = appWindow;
+        appWindow.Changed += AppWindowChanged;
+    }
+
+    // Personal build: minimizing is not a close. Track all windows so a visible draft keeps normal priority.
+    private void AppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
+    {
+        if (!args.DidPresenterChange && !args.DidVisibilityChange && !args.DidSizeChange)
+            return;
+
+        bool visible;
+        lock (_syncLock)
+        {
+            var window = _appWindows.FirstOrDefault(pair => pair.Value.Id.Value == sender.Id.Value).Key;
+            if (window == null)
+                return;
+
+            var shown = sender.IsVisible && sender.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+            if (!(shown ? _visibleWindows.Add(window) : _visibleWindows.Remove(window)))
+                return;
+
+            visible = HasVisibleWindowsLocked();
+        }
+
+        if (visible)
+            LeaveBackgroundResourceSavingMode();
+        else
+            EnterBackgroundResourceSavingMode();
     }
 
     private void WindowActivated(object sender, WindowActivatedEventArgs args)
@@ -243,6 +280,8 @@ public partial class WinoWindowManager : IWinoWindowManager
 
             window.Activated -= WindowActivated;
             window.Closed -= WindowClosed;
+            if (_appWindows.Remove(window, out var appWindow))
+                appWindow.Changed -= AppWindowChanged;
 
             var wasActiveWindow = ReferenceEquals(ActiveWindow, window);
 
@@ -272,7 +311,7 @@ public partial class WinoWindowManager : IWinoWindowManager
 
     private bool HasVisibleWindowsLocked() => _visibleWindows.Any(window => _windowKeys.ContainsKey(window));
 
-    private void EnterBackgroundResourceSavingMode()
+    public void EnterBackgroundResourceSavingMode()
     {
         if (IsApplicationExiting())
         {
@@ -284,14 +323,18 @@ public partial class WinoWindowManager : IWinoWindowManager
 
         lock (_syncLock)
         {
-            if (HasVisibleWindowsLocked())
+            if (_isBackgroundResourceSavingEnabled || HasVisibleWindowsLocked())
                 return;
 
             _isBackgroundResourceSavingEnabled = true;
             epoch = ++_backgroundModeEpoch;
         }
 
+        _activity.SetVisible(false);
         SetEfficiencyMode(true);
+        // Trim decoded images on the UI thread. Trim does not construct a reader on a login launch.
+        try { _mailEngine.Trim(MemoryTrimLevel.Low); }
+        catch (Exception ex) { Log.Debug(ex, "Could not trim mail renderer caches."); }
         ScheduleWorkingSetTrim(epoch);
     }
 
@@ -306,6 +349,7 @@ public partial class WinoWindowManager : IWinoWindowManager
             _isBackgroundResourceSavingEnabled = false;
         }
 
+        _activity.SetVisible(true);
         if (shouldDisable)
         {
             SetEfficiencyMode(false);
@@ -337,7 +381,7 @@ public partial class WinoWindowManager : IWinoWindowManager
     {
         try
         {
-            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false);
 
             if (!SetProcessWorkingSetSizeEx(GetCurrentProcess(), nuint.MaxValue, nuint.MaxValue, 0))
             {

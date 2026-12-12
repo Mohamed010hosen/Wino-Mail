@@ -1,4 +1,5 @@
 #nullable enable
+using Wino.Core.Domain.Models.Platform;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -51,6 +52,7 @@ public sealed class ApplicationRuntime : IApplicationRuntime,
     private readonly ISyncCoordinator _coordinator;
     private readonly IAutomaticReplyService? _automaticReplies;
     private readonly IMimeBackfillService? _mimeBackfill;
+    private readonly MailWindowActivity? _windowActivity;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly SemaphoreSlim _autoSynchronizationSemaphore = new(1, 1);
     // When each account last had a FullFolders pass. Time-based rather than tick-based, because covered accounts
@@ -78,11 +80,12 @@ public sealed class ApplicationRuntime : IApplicationRuntime,
         IPreferencesService preferencesService, IPlatformCapabilities platformCapabilities, IMessenger messenger, IWinoLogger logger,
         Func<CancellationToken, Task> initializeServices, Func<CancellationToken, Task> backgroundStartup,
         ISyncCoordinator coordinator, IAutomaticReplyService? automaticReplies = null, IMimeBackfillService? mimeBackfill = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null, MailWindowActivity? windowActivity = null)
     {
         _coordinator = coordinator;
         _automaticReplies = automaticReplies;
         _mimeBackfill = mimeBackfill;
+        _windowActivity = windowActivity;
         _synchronizationManager = synchronizationManager;
         _accountService = accountService;
         _preferencesService = preferencesService;
@@ -310,9 +313,12 @@ public sealed class ApplicationRuntime : IApplicationRuntime,
     {
         if (_subscribed) return;
         _messenger.Register<NewMailSynchronizationRequested>(this);
-        _messenger.Register<NewCalendarSynchronizationRequested>(this);
-        _messenger.Register<NewContactSynchronizationRequested>(this);
-        _messenger.Register<NewTaskSynchronizationRequested>(this);
+        if (!_platformCapabilities.MailOnly)
+        {
+            _messenger.Register<NewCalendarSynchronizationRequested>(this);
+            _messenger.Register<NewContactSynchronizationRequested>(this);
+            _messenger.Register<NewTaskSynchronizationRequested>(this);
+        }
         _messenger.Register<AccountCreatedMessage>(this);
         _messenger.Register<AccountRemovedMessage>(this);
         _messenger.Register<AccountUpdatedMessage>(this);
@@ -439,7 +445,7 @@ public sealed class ApplicationRuntime : IApplicationRuntime,
             if (_state != ApplicationRuntimeState.Running || !_hasAccounts) return;
             if (!SettingAvailability.IsAvailable(PlatformSetting.SyncIntervals, _platformCapabilities)) return;
             if (propertyName == nameof(IPreferencesService.EmailSyncIntervalMinutes)) RestartMailLoop();
-            if (propertyName == nameof(IPreferencesService.CalendarSyncIntervalMinutes)) RestartCalendarLoop();
+            if (!_platformCapabilities.MailOnly && propertyName == nameof(IPreferencesService.CalendarSyncIntervalMinutes)) RestartCalendarLoop();
         }
     }
 
@@ -448,6 +454,8 @@ public sealed class ApplicationRuntime : IApplicationRuntime,
         if (_state != ApplicationRuntimeState.Running || !_hasAccounts || _lifetime.IsCancellationRequested) return;
         if (_startupPass == null) StartStartupPass();
         if (_mailLoop == null) RestartMailLoop();
+        // Personal build: preserve IDLE and the mail fallback even for windowless launches.
+        if (_platformCapabilities.MailOnly) return;
         if (_calendarLoop == null) RestartCalendarLoop();
         if (_quotaLoop == null) RestartQuotaLoop();
         if (_mimeBackfillLoop == null && _mimeBackfill != null && _platformCapabilities.LocalSearch) RestartMimeBackfillLoop();
@@ -491,7 +499,8 @@ public sealed class ApplicationRuntime : IApplicationRuntime,
             try
             {
                 await RunPassStepAsync(ExecuteAutoSynchronizationAsync, "startup mail", _lifetime.Token).ConfigureAwait(false);
-                await ExecuteIntervalModesSynchronizationAsync(_lifetime.Token).ConfigureAwait(false);
+                if (!_platformCapabilities.MailOnly)
+                    await ExecuteIntervalModesSynchronizationAsync(_lifetime.Token).ConfigureAwait(false);
             }
             finally
             {
@@ -730,7 +739,7 @@ public sealed class ApplicationRuntime : IApplicationRuntime,
                 })));
             }
 
-            if (account.IsCalendarAccessGranted && account.HasRemoteCalendarSource())
+            if (!_platformCapabilities.MailOnly && account.IsCalendarAccessGranted && account.HasRemoteCalendarSource())
             {
                 synchronizations.Add(HandleCalendarSynchronizationRequestedAsync(new NewCalendarSynchronizationRequested(new CalendarSynchronizationOptions
                 {
@@ -739,7 +748,7 @@ public sealed class ApplicationRuntime : IApplicationRuntime,
                 })));
             }
 
-            if (account.IsContactAccessGranted)
+            if (!_platformCapabilities.MailOnly && account.IsContactAccessGranted)
             {
                 synchronizations.Add(HandleContactSynchronizationRequestedAsync(new NewContactSynchronizationRequested(new ContactSynchronizationOptions
                 {
@@ -748,7 +757,7 @@ public sealed class ApplicationRuntime : IApplicationRuntime,
                 })));
             }
 
-            if (account.IsTaskAccessGranted && !account.IsTaskReauthorizationRequired)
+            if (!_platformCapabilities.MailOnly && account.IsTaskAccessGranted && !account.IsTaskReauthorizationRequired)
             {
                 synchronizations.Add(HandleTaskSynchronizationRequestedAsync(new NewTaskSynchronizationRequested(new TaskSynchronizationOptions
                 {
@@ -964,6 +973,7 @@ public sealed class ApplicationRuntime : IApplicationRuntime,
 
         // Each mode runs even when an earlier one fails, as the separate loops would.
         await RunPassStepAsync(ExecuteAutoSynchronizationAsync, "mail", token).ConfigureAwait(false);
+        if (_platformCapabilities.MailOnly) return;
         await ExecuteIntervalModesSynchronizationAsync(token).ConfigureAwait(false);
         await ExecuteQuotaSynchronizationAsync(token).ConfigureAwait(false);
     }
@@ -1351,16 +1361,22 @@ public sealed class ApplicationRuntime : IApplicationRuntime,
         // A full pass is due once per InboxSyncsPerFullSync intervals, measured in time so that accounts covered
         // live (which skip their inbox ticks) still get it. Covered accounts skip everything else.
         var now = _timeProvider.GetUtcNow();
-        var fullPassDue = _lastFullFolderSyncUtc.TryGetValue(account.Id, out var lastFullPass)
+        var maintenanceDue = _lastFullFolderSyncUtc.TryGetValue(account.Id, out var lastFullPass)
             && now - lastFullPass >= _coordinator.MailSyncInterval * InboxSyncsPerFullSync;
 
-        if (!fullPassDue && !includeLiveCovered && !_coordinator.ShouldRunTimerSync(account.Id))
+        var personalImap = _platformCapabilities.MailOnly && account.ProviderType == MailProviderType.IMAP4;
+        var firstInboxPass = personalImap && !_lastFullFolderSyncUtc.ContainsKey(account.Id);
+        if (!firstInboxPass && !maintenanceDue && !includeLiveCovered && !_coordinator.ShouldRunTimerSync(account.Id))
             return;
 
         var options = new MailSynchronizationOptions
         {
             AccountId = account.Id,
-            Type = fullPassDue ? MailSynchronizationType.FullFolders : MailSynchronizationType.InboxOnly
+            // Personal build: InboxOnly also pulls Sent, Drafts and Deleted. The IDLE path selects just INBOX.
+            // Keep a periodic reconciliation even on healthy sockets, without scanning every folder while hidden.
+            Type = personalImap && (!maintenanceDue || _windowActivity is { IsVisible: false })
+                ? MailSynchronizationType.IMAPIdle
+                : maintenanceDue ? MailSynchronizationType.FullFolders : MailSynchronizationType.InboxOnly
         };
 
         var result = await _synchronizationManager.SynchronizeMailAsync(options, cancellationToken);
@@ -1368,7 +1384,7 @@ public sealed class ApplicationRuntime : IApplicationRuntime,
 
         // A full pass restarts the clock whether or not it succeeded (the tick counter used to reset the same way),
         // so a failing full pass waits another cycle instead of repeating on every tick.
-        if (fullPassDue)
+        if (maintenanceDue)
             _lastFullFolderSyncUtc[account.Id] = now;
 
         if (succeeded)
@@ -1387,7 +1403,7 @@ public sealed class ApplicationRuntime : IApplicationRuntime,
     /// </summary>
     private void RefreshAutomaticRepliesAfterMailSynchronization(Guid accountId, MailSynchronizationType type, SynchronizationCompletedState state)
     {
-        if (_automaticReplies is not { } automaticReplies
+        if (_platformCapabilities.MailOnly || _automaticReplies is not { } automaticReplies
             || type is not (MailSynchronizationType.FullFolders or MailSynchronizationType.InboxOnly)
             || state is not (SynchronizationCompletedState.Success or SynchronizationCompletedState.PartiallyCompleted))
             return;

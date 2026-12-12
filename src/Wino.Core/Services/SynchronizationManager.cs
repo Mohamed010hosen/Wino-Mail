@@ -62,6 +62,7 @@ public class SynchronizationManager : ISynchronizationManager, IRecipient<Accoun
     private readonly IAuthenticationProvider _authenticationProvider;
     private readonly INotificationBuilder _notificationBuilder;
     private readonly bool _notificationsEnabled;
+    private readonly bool _inboxOnly;
     private readonly AnnouncedMessageIds _announcedMessageIds = new();
     private readonly IFolderService _folderService;
     private readonly IPreferencesService _preferencesService;
@@ -114,6 +115,7 @@ public class SynchronizationManager : ISynchronizationManager, IRecipient<Accoun
         _mimeFiles = mimeFiles ?? throw new ArgumentNullException(nameof(mimeFiles));
         _providers = providers ?? throw new ArgumentNullException(nameof(providers));
         _notificationsEnabled = platformCapabilities?.Notifications ?? true;
+        _inboxOnly = platformCapabilities?.MailOnly == true;
         _draftUpdateCoordinator = new DraftUpdateCoordinator(this, mailService, winoLogger, draftUpdateRegistry);
 
         // Synchronizers are created lazily, when an account first needs one.
@@ -126,12 +128,14 @@ public class SynchronizationManager : ISynchronizationManager, IRecipient<Accoun
 
     internal static async Task PublishMailSynchronizationNotificationsAsync(
         MailSynchronizationResult result, MailAccount account, INotificationBuilder notifications, bool notificationsEnabled,
-        AnnouncedMessageIds announcedMessageIds, bool hasSynchronizedBefore)
+        AnnouncedMessageIds announcedMessageIds, bool hasSynchronizedBefore, bool inboxOnly = false)
     {
         // An unavailable native integration must not turn successful provider work into failed sync.
         if (!notificationsEnabled) return;
 
         var newMessages = GetNotifiableMessages(result.DownloadedMessages, account, hasSynchronizedBefore)
+            // Personal build: a copy in another IMAP folder must not consume the Inbox notification.
+            .Where(message => !inboxOnly || message.AssignedFolder == null || message.AssignedFolder.SpecialFolderType == SpecialFolderType.Inbox)
             .Where(message => string.IsNullOrEmpty(message.MessageId) || announcedMessageIds.TryAdd(account.Id, message.MessageId))
             .ToList();
         if (newMessages.Count > 0)
@@ -386,7 +390,7 @@ public class SynchronizationManager : ISynchronizationManager, IRecipient<Accoun
 
             await PersistSignInAttentionIfRequiredAsync(synchronizer.Account, result.Exception, result.AllIssues).ConfigureAwait(false);
 
-            await PublishMailSynchronizationNotificationsAsync(result, synchronizer.Account, _notificationBuilder, _notificationsEnabled, _announcedMessageIds, hasSynchronizedBefore).ConfigureAwait(false);
+            await PublishMailSynchronizationNotificationsAsync(result, synchronizer.Account, _notificationBuilder, _notificationsEnabled, _announcedMessageIds, hasSynchronizedBefore, _inboxOnly).ConfigureAwait(false);
 
             return result;
         }

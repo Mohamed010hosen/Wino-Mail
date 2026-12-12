@@ -7,7 +7,6 @@ using Wino.Core.Domain.Interfaces;
 using Wino.Core.Domain.Models.Notifications;
 using Wino.Mail.ViewModels.Activation;
 using Wino.Mail.ViewModels.Lifecycle;
-using Wino.Mail.ViewModels.Companion;
 using Wino.Mail.WinUI.Services;
 
 namespace Wino.Mail.WinUI;
@@ -68,33 +67,17 @@ public partial class App : IApplicationLifecycleHost, IApplicationShellHost
         _preferencesService = Services.GetRequiredService<IPreferencesService>();
         _accountService = Services.GetRequiredService<IAccountService>();
 
-        // Task reminders are window-less, so they also fire after a background start at sign-in.
-        _ = Services.GetRequiredService<ITaskReminderServer>().StartAsync();
-
-        // Snooze wake toasts are handed to Windows, so they also fire while Wino is closed.
-        _ = Services.GetRequiredService<MailSnoozeToastScheduler>().StartAsync();
         return Task.CompletedTask;
     }
 
-    async Task IApplicationLifecycleHost.ShowStartupAsync(ApplicationStartupTarget target)
+    Task IApplicationLifecycleHost.ShowStartupAsync(ApplicationStartupTarget target)
     {
         _hasConfiguredAccounts = target == ApplicationStartupTarget.Shell;
-
-        if (_companionIntegration != null)
-        {
-            await _companionIntegration.SetReadinessAsync(_hasConfiguredAccounts
-                ? CompanionReadinessState.Ready
-                : CompanionReadinessState.NoAccounts);
-        }
-
         _activationInfrastructureInitialized = true;
+        return Task.CompletedTask;
     }
 
-    // Both complete synchronously, so StopAsync begins the runtime stop before ExitApplicationAsync starts the draft shutdown.
-    // The one exception is a calendar change made in the last second: its reminder plan reaches Windows first, bounded to
-    // two seconds, so the reminder still fires after Wino exits.
-    Task IApplicationLifecycleHook.StoppingAsync(bool runtimeStarted)
-        => Services.GetService<CalendarReminderToastScheduler>()?.FlushPendingAsync(TimeSpan.FromSeconds(2)) ?? Task.CompletedTask;
+    Task IApplicationLifecycleHook.StoppingAsync(bool runtimeStarted) => Task.CompletedTask;
 
     Task IApplicationLifecycleHost.StopNavigationAsync() => Task.CompletedTask;
 

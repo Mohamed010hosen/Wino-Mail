@@ -1,3 +1,4 @@
+using Wino.Core.Domain.Models.Platform;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -29,13 +30,13 @@ public sealed class AdvancedSearchService : IAdvancedSearchService, IAdvancedSea
     private readonly SearchQueryEngine _query;
     private readonly SearchIndexWorker _worker;
 
-    public AdvancedSearchService(IApplicationConfiguration configuration, IMainDatabaseMailReader mainDatabase, IMessenger? messenger = null, Func<IAccountTraitsResolver?>? traitsResolver = null)
+    public AdvancedSearchService(IApplicationConfiguration configuration, IMainDatabaseMailReader mainDatabase, IMessenger? messenger = null, Func<IAccountTraitsResolver?>? traitsResolver = null, MailWindowActivity? windowActivity = null)
     {
         _mainDatabase = mainDatabase;
         _messenger = messenger;
         IndexPath = Path.Combine(configuration.ApplicationDataFolderPath, IndexSchema.FileName);
         _query = new SearchQueryEngine(IndexPath, mainDatabase, () => _worker.RequestRebuild());
-        _worker = new SearchIndexWorker(IndexPath, configuration, mainDatabase, _query, traitsResolver ?? (static () => null));
+        _worker = new SearchIndexWorker(IndexPath, configuration, mainDatabase, _query, traitsResolver ?? (static () => null), windowActivity);
     }
 
     public string IndexPath { get; }

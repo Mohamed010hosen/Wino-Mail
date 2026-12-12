@@ -38,8 +38,6 @@ public class NotificationBuilder : INotificationBuilder
 {
     private const string NotificationIconRootUri = "ms-appx:///Assets/NotificationIcons/";
     private const string ProviderIconRootUri = "ms-appx:///Assets/Providers/";
-    private const string InitialsAvatarFolderName = "notification-avatars";
-    private const int InitialsAvatarPixelSize = 96;
     private static readonly Uri DefaultJumpListIconUri = new("ms-appx:///Assets/AppEntries/MailAssets/Square44x44Logo.scale-200.png");
     private static readonly SemaphoreSlim TaskbarBadgeUpdateLock = new(1, 1);
 
@@ -63,12 +61,10 @@ public class NotificationBuilder : INotificationBuilder
     private readonly IFolderService _folderService;
     private readonly IUnreadBadgeService _unreadBadgeService;
     private readonly IMailService _mailService;
-    private readonly IThumbnailService _thumbnailService;
     private readonly IPreferencesService _preferencesService;
     private readonly IPictureStorageService _pictureStorageService;
     private readonly INotificationHostClient _notificationHostClient;
     private readonly INotificationPolicyService _notificationPolicyService;
-    private readonly IApplicationConfiguration _applicationConfiguration;
     private readonly IAppLockService _appLockService;
     private readonly CalendarReminderToastPlan _calendarReminderToastPlan;
 
@@ -76,12 +72,10 @@ public class NotificationBuilder : INotificationBuilder
                                IFolderService folderService,
                                IUnreadBadgeService unreadBadgeService,
                                IMailService mailService,
-                               IThumbnailService thumbnailService,
                                IPreferencesService preferencesService,
                                IPictureStorageService pictureStorageService,
                                INotificationHostClient notificationHostClient,
                                INotificationPolicyService notificationPolicyService,
-                               IApplicationConfiguration applicationConfiguration,
                                IAppLockService appLockService,
                                CalendarReminderToastPlan calendarReminderToastPlan)
     {
@@ -90,12 +84,10 @@ public class NotificationBuilder : INotificationBuilder
         _folderService = folderService;
         _unreadBadgeService = unreadBadgeService;
         _mailService = mailService;
-        _thumbnailService = thumbnailService;
         _preferencesService = preferencesService;
         _pictureStorageService = pictureStorageService;
         _notificationHostClient = notificationHostClient;
         _notificationPolicyService = notificationPolicyService;
-        _applicationConfiguration = applicationConfiguration;
         _appLockService = appLockService;
 
         WeakReferenceMessenger.Default.Register<MailReadStatusChanged>(this, (r, msg) =>
@@ -120,90 +112,30 @@ public class NotificationBuilder : INotificationBuilder
 
     public async Task CreateNotificationsAsync(IEnumerable<MailCopy> downloadedMailItems)
     {
-        try
+        // Personal build: each inbox item gets a stable toast tag and its own navigation target.
+        // A failed lookup or a rejected toast must not suppress the rest of a burst.
+        var accounts = await _accountService.GetAccountsAsync();
+        foreach (var item in downloadedMailItems)
         {
-            var inboxMailItems = new List<(MailCopy MailItem, MailAccountPreferences? Preferences)>();
-            var accounts = await _accountService.GetAccountsAsync();
-
-            foreach (var item in downloadedMailItems)
+            try
             {
-                var mailItem = await _mailService.GetSingleMailItemAsync(item.UniqueId);
-                if (ShouldCreateMailNotification(mailItem, accounts))
-                {
-                    var account = accounts.FirstOrDefault(account => account.Id == mailItem.AssignedFolder.MailAccountId);
-                    inboxMailItems.Add((mailItem, account?.Preferences));
-                }
+                var mail = await _mailService.GetSingleMailItemAsync(item.UniqueId);
+                if (mail?.AssignedFolder is not { SpecialFolderType: SpecialFolderType.Inbox } folder || mail.IsRead)
+                    continue;
+
+                var account = accounts.FirstOrDefault(candidate => candidate.Id == folder.MailAccountId);
+                if (account == null)
+                    continue;
+
+                var settings = NotificationSettingsResolver.ResolveMail(_preferencesService, account.Preferences);
+                if (settings.IsEnabled && NotificationContentRules.IsWithinNotificationScope(mail, settings with { Scope = MailNotificationScope.InboxOnly }))
+                    await CreateSingleNotificationAsync(mail, account.Preferences);
             }
-
-            if (inboxMailItems.Count == 0)
-                return;
-
-            // Hidden-content accounts never join the aggregate summary; they are announced by count only.
-            var visibleMailItems = inboxMailItems
-                .Where(item => !NotificationSettingsResolver.HidesNotificationContent(item.Preferences))
-                .ToList();
-            var hiddenMailGroups = inboxMailItems
-                .Where(item => NotificationSettingsResolver.HidesNotificationContent(item.Preferences))
-                .GroupBy(item => item.Preferences?.AccountId ?? Guid.Empty)
-                .ToList();
-
-            var mailCount = visibleMailItems.Count;
-
-            if (mailCount > 3)
+            catch (Exception ex)
             {
-                var builder = CreateBuilder();
-                builder.AddText(Translator.Notifications_MultipleNotificationsTitle);
-                builder.AddText(string.Format(Translator.Notifications_MultipleNotificationsMessage, mailCount));
-                builder.AddArgument(Constants.ToastModeKey, Constants.ToastModeMail);
-                builder.AddButton(CreateDismissButton());
-                SetSound(builder, NotificationSettingsResolver.ResolveMail(_preferencesService, null).Sound);
-
-                await ShowNotificationAsync(NotificationHostApplication.Mail, builder);
+                Log.Warning(ex, "Could not deliver an Inbox notification for {MailId}.", item.UniqueId);
             }
-            else
-            {
-                foreach (var (mailItem, accountPreferences) in visibleMailItems)
-                {
-                    await CreateSingleNotificationAsync(mailItem, accountPreferences);
-                }
-            }
-
-            foreach (var hiddenMailGroup in hiddenMailGroups)
-            {
-                var hiddenItems = hiddenMailGroup.ToList();
-                var (firstMailItem, accountPreferences) = hiddenItems[0];
-
-                if (hiddenItems.Count == 1)
-                {
-                    await CreateSingleNotificationAsync(firstMailItem, accountPreferences);
-                }
-                else
-                {
-                    await CreateHiddenMailSummaryNotificationAsync(hiddenItems.Count, accountPreferences);
-                }
-            }
-
-            await UpdateTaskbarIconBadgeAsync();
         }
-        catch (Exception ex)
-        {
-            Log.Error(ex, "Failed to create notifications.");
-        }
-    }
-
-    private async Task CreateHiddenMailSummaryNotificationAsync(int mailCount, MailAccountPreferences? accountPreferences)
-    {
-        var settings = NotificationSettingsResolver.ResolveMail(_preferencesService, accountPreferences);
-        var builder = CreateBuilder();
-
-        builder.AddText(NotificationContentRules.HiddenMailTitle);
-        builder.AddText(NotificationContentRules.ComposeHiddenMailText(mailCount));
-        builder.AddArgument(Constants.ToastModeKey, Constants.ToastModeMail);
-        builder.AddButton(CreateDismissButton());
-        SetSound(builder, settings.Sound);
-
-        // Unique per batch so a later batch never rewrites an earlier count.
-        await ShowNotificationAsync(NotificationHostApplication.Mail, builder, $"hidden-{Guid.NewGuid():N}", accountPreferences);
     }
 
     public async Task CreateTestNotificationsAsync(IEnumerable<MailCopy> mailItems)
@@ -558,7 +490,7 @@ public class NotificationBuilder : INotificationBuilder
 
     public Task CreateTestTaskReminderNotificationAsync(AccountTask task)
     {
-        if (task == null)
+        if (task == null || !AppModeVisibility.All.IsAvailable(WinoApplicationMode.Tasks))
             return Task.CompletedTask;
 
         var builder = CreateBuilder(AppNotificationScenario.Reminder);
@@ -582,7 +514,7 @@ public class NotificationBuilder : INotificationBuilder
 
     public async Task CreateTaskReminderNotificationAsync(AccountTask task)
     {
-        if (task == null)
+        if (task == null || !AppModeVisibility.All.IsAvailable(WinoApplicationMode.Tasks))
             return;
 
         var account = await _accountService.GetAccountAsync(task.MailAccountId).ConfigureAwait(false);
@@ -629,7 +561,7 @@ public class NotificationBuilder : INotificationBuilder
 
     private async Task CreateSingleNotificationAsync(MailCopy mailItem, MailAccountPreferences? accountPreferences = null)
     {
-        var builder = await BuildSingleMailNotificationAsync(mailItem, accountPreferences);
+        var builder = BuildSingleMailNotification(mailItem, accountPreferences);
 
         await ShowNotificationAsync(NotificationHostApplication.Mail, builder, mailItem.UniqueId.ToString(), accountPreferences);
     }
@@ -650,7 +582,7 @@ public class NotificationBuilder : INotificationBuilder
         if (!_notificationPolicyService.Evaluate(NotificationKind.Mail, accountPreferences, deliveryTime).ShouldDeliver)
             return null;
 
-        var builder = await BuildSingleMailNotificationAsync(mailItem, accountPreferences).ConfigureAwait(false);
+        var builder = BuildSingleMailNotification(mailItem, accountPreferences);
         builder.SetAttributionText(Translator.MailListGroup_BackFromSnooze);
 
         var notification = builder.BuildNotification();
@@ -688,27 +620,15 @@ public class NotificationBuilder : INotificationBuilder
         await ShowNotificationAsync(NotificationHostApplication.Mail, builder, tag, accountPreferences).ConfigureAwait(false);
     }
 
-    private async Task<AppNotificationBuilder> BuildSingleMailNotificationAsync(MailCopy mailItem, MailAccountPreferences? accountPreferences)
+    private AppNotificationBuilder BuildSingleMailNotification(MailCopy mailItem, MailAccountPreferences? accountPreferences)
     {
         var settings = NotificationSettingsResolver.ResolveMail(_preferencesService, accountPreferences);
         var hidesContent = NotificationSettingsResolver.HidesNotificationContent(accountPreferences);
         var builder = CreateBuilder();
 
-        // The sender's picture identifies the sender, so it is left out when nothing may be shown.
-        if (settings.Content != MailNotificationContent.Nothing)
-        {
-            var senderPictureUri = GetSenderPictureUri(mailItem);
-            if (senderPictureUri == null)
-            {
-                var avatarThumbnail = await _thumbnailService.GetThumbnailAsync(mailItem.FromAddress, awaitLoad: true);
-                senderPictureUri = avatarThumbnail == null ? null : new Uri(avatarThumbnail.AppDataUri);
-            }
-
-            senderPictureUri ??= GetInitialsAvatarUri(mailItem);
-
-            if (senderPictureUri != null)
-                builder.SetAppLogoOverride(senderPictureUri, AppNotificationImageCrop.Circle);
-        }
+        // Personal build: a toast never waits for an avatar download or writes a generated image.
+        if (!hidesContent && settings.Content != MailNotificationContent.Nothing && GetSenderPictureUri(mailItem) is { } picture)
+            builder.SetAppLogoOverride(picture, AppNotificationImageCrop.Circle);
 
         builder.SetTimeStamp(mailItem.CreationDate.ToLocalTime());
 
@@ -776,14 +696,6 @@ public class NotificationBuilder : INotificationBuilder
         {
             builder.AddText(mailItem.PreviewText);
         }
-    }
-
-    private bool ShouldCreateMailNotification(MailCopy mailItem, IReadOnlyCollection<MailAccount> accounts)
-    {
-        var account = accounts.FirstOrDefault(account => account.Id == mailItem.AssignedFolder.MailAccountId);
-        var settings = NotificationSettingsResolver.ResolveMail(_preferencesService, account?.Preferences);
-
-        return settings.IsEnabled && NotificationContentRules.IsWithinNotificationScope(mailItem, settings);
     }
 
     private void UpdateBadge(string applicationId, int? badgeCount)
@@ -951,43 +863,6 @@ public class NotificationBuilder : INotificationBuilder
         => mailItem.SenderContact?.ContactPictureFileId is { } fileId
             ? _pictureStorageService.GetPictureUri(PictureKind.Contact, fileId)
             : null;
-
-    /// <summary>
-    /// Writes the sender's initials avatar to a file, because a toast logo can only be an image file.
-    /// </summary>
-    private Uri? GetInitialsAvatarUri(MailCopy mailItem)
-    {
-        var name = !string.IsNullOrWhiteSpace(mailItem.SenderContact?.Name)
-            ? mailItem.SenderContact.Name
-            : mailItem.FromName;
-        var address = !string.IsNullOrWhiteSpace(mailItem.SenderContact?.Address)
-            ? mailItem.SenderContact.Address
-            : mailItem.FromAddress;
-
-        try
-        {
-            var fileName = $"{ContactInitialsImageRenderer.GetCacheKey(name, address)}.png";
-            var folderPath = Path.Combine(_applicationConfiguration.ApplicationDataFolderPath, InitialsAvatarFolderName);
-            var filePath = Path.Combine(folderPath, fileName);
-
-            if (!File.Exists(filePath))
-            {
-                Directory.CreateDirectory(folderPath);
-
-                // Written under a unique name and moved into place, so a toast never reads a half-written file.
-                var temporaryPath = Path.Combine(folderPath, $"{Guid.NewGuid():N}.tmp");
-                File.WriteAllBytes(temporaryPath, ContactInitialsImageRenderer.Render(name, address, InitialsAvatarPixelSize));
-                File.Move(temporaryPath, filePath, overwrite: true);
-            }
-
-            return new Uri($"ms-appdata:///local/{InitialsAvatarFolderName}/{fileName}");
-        }
-        catch (Exception ex)
-        {
-            Log.Warning(ex, "Failed to render the initials avatar for a mail notification.");
-            return null;
-        }
-    }
 
     private static Uri GetNotificationIconUri(string iconName)
         => new($"{NotificationIconRootUri}{iconName}.png");

@@ -1731,11 +1731,14 @@ public partial class MailListPageViewModel : MailBaseViewModel,
 
     private async Task WatchDayChangeAsync(CancellationToken cancellationToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
         try
         {
-            while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+            while (!cancellationToken.IsCancellationRequested)
             {
+                // Personal build: sleep until the next date boundary, with an hourly clock-change check.
+                var now = DateTime.Now;
+                var untilMidnight = now.Date.AddDays(1) - now;
+                await Task.Delay(untilMidnight < TimeSpan.FromHours(1) ? untilMidnight : TimeSpan.FromHours(1), cancellationToken).ConfigureAwait(false);
                 if (MailListOptions.ReferenceDate == DateTime.Today)
                 {
                     continue;

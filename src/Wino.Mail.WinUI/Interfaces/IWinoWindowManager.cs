@@ -8,6 +8,8 @@ namespace Wino.Mail.WinUI.Interfaces;
 
 public interface IWinoWindowManager
 {
+    void EnterBackgroundResourceSavingMode();
+
     event EventHandler<WindowEx?> ActiveWindowChanged;
     event EventHandler<WindowEx> WindowRemoved;
 

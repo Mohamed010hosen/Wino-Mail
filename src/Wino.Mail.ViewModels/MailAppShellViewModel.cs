@@ -545,11 +545,16 @@ public partial class MailAppShellViewModel : MailBaseViewModel,
 
     private async Task ForceAllAccountSynchronizationsAsync()
     {
-        // Run Inbox synchronization for all accounts on startup.
+        // Personal build: the runtime already catches up INBOX. Only bootstrap missing folders
+        // when restoring a shell, otherwise each tray open triggers another all-folder scan.
         var accounts = await GetMailEnabledAccountsAsync();
 
         foreach (var account in accounts)
         {
+            if (PlatformCapabilities.MailOnly &&
+                await _folderService.GetSpecialFolderByAccountIdAsync(account.Id, SpecialFolderType.Inbox) is { LastSynchronizedDate: not null })
+                continue;
+
             var options = new MailSynchronizationOptions()
             {
                 AccountId = account.Id,
@@ -1191,7 +1196,7 @@ public partial class MailAppShellViewModel : MailBaseViewModel,
             Type = MailSynchronizationType.FullFolders
         }));
 
-        if (account.IsCalendarAccessGranted)
+        if (!PlatformCapabilities.MailOnly && account.IsCalendarAccessGranted)
         {
             Messenger.Send(new NewCalendarSynchronizationRequested(new CalendarSynchronizationOptions
             {

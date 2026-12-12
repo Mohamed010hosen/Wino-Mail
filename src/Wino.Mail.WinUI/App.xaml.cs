@@ -46,8 +46,6 @@ using Wino.Mail.WinUI.Navigation;
 using Wino.Mail.WinUI.Navigation.Rules;
 using Wino.Mail.WinUI.Services;
 using Wino.Mail.WinUI.ViewModels;
-using Wino.Mail.WinUI.Services.Companion;
-using Wino.Mail.ViewModels.Companion;
 using Wino.NotificationHost.Contracts;
 using Wino.Services;
 using Wino.Authentication;
@@ -96,14 +94,13 @@ public partial class App : WinoApplication,
     private readonly AppNotificationHandler _notificationHandler;
     private readonly AppActivationHandler _activationHandler;
     private readonly DispatcherQueue? _applicationDispatcherQueue;
-    private readonly DateTimeOffset _sessionStartedAtUtc = DateTimeOffset.UtcNow;
 
     /// <summary>
     /// Completes after the launch activation, including the first frame of its window. Automatic
     /// synchronization waits for it so the first sync does not compete with that frame.
     /// </summary>
     private readonly TaskCompletionSource _launchCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private MainTrayController? _companionIntegration;
+    private MainTrayController? _trayIcon;
     private Window? _backgroundLifetimeWindow;
 
     // A logon start (startup task or session-start trigger) stays resident without any window,
@@ -208,9 +205,9 @@ public partial class App : WinoApplication,
 
         EnsureTrayIconCreated();
 
-        if (_companionIntegration != null)
+        if (_trayIcon != null)
         {
-            LogActivation("Background shell close prepared with the tray companion.");
+            LogActivation("Background shell close prepared with the tray icon.");
             return true;
         }
 
@@ -314,103 +311,39 @@ public partial class App : WinoApplication,
 
     private void EnsureTrayIconCreated()
     {
-        if (_companionIntegration != null)
+        if (_trayIcon != null)
             return;
 
         var dispatcher = DispatcherQueue.GetForCurrentThread()
             ?? throw new InvalidOperationException("The native tray must be created on the application UI thread.");
 
-        var navigation = new CompanionNavigationCallbacks(
-            cancellationToken => ExecuteCompanionNavigationAsync(ActivatePreferredWindowAsync, cancellationToken),
-            cancellationToken => ExecuteCompanionNavigationAsync(
-                () => _hasConfiguredAccounts
-                    ? ActivateShellFromTrayAsync(WinoApplicationMode.Calendar)
-                    : ActivateWelcomeWindowAsync(),
-                cancellationToken),
-            cancellationToken => ExecuteCompanionNavigationAsync(
-                () => EnsureShellWindowAsync(WinoApplicationMode.Tasks, activateWindow: true),
-                cancellationToken),
-            (accountId, cancellationToken) => ExecuteCompanionNavigationAsync(
-                () => OpenCompanionInboxAsync(accountId),
-                cancellationToken),
-            (accountId, mailId, cancellationToken) => ExecuteCompanionNavigationAsync(
-                () => NotificationResponses.OpenMailAsync(mailId),
-                cancellationToken),
-            (accountId, eventId, cancellationToken) => ExecuteCompanionNavigationAsync(
-                () => NotificationResponses.OpenCalendarItemAsync(eventId),
-                cancellationToken),
-            (accountId, eventId, cancellationToken) => ExecuteCompanionNavigationAsync(
-                () => NotificationResponses.JoinOnlineAsync(eventId),
-                cancellationToken),
-            (query, cancellationToken) => ExecuteCompanionNavigationAsync(
-                () => FindCompanionContactAsync(query),
-                cancellationToken),
-            (accountId, cancellationToken) => ExecuteCompanionNavigationAsync(
-                () => OpenCompanionNewMailAsync(accountId),
-                cancellationToken),
-            (accountId, startAt, cancellationToken) => ExecuteCompanionNavigationAsync(
-                () => OpenCompanionNewEventAsync(accountId, startAt),
-                cancellationToken),
-            cancellationToken => ExecuteCompanionNavigationAsync(OpenCompanionSettingsAsync, cancellationToken));
-
         try
         {
-            _companionIntegration = new MainTrayController(
-                dispatcher,
-                Services,
-                Services.GetRequiredService<INativeAppService>(),
-                _sessionStartedAtUtc,
-                navigation,
-                ActivatePreferredWindowAsync,
-                () => ActivateShellFromTrayAsync(WinoApplicationMode.Calendar),
-                ExitApplicationAsync);
+            _trayIcon = new MainTrayController(dispatcher, ActivatePreferredWindowAsync, ExitApplicationAsync);
         }
         catch (Exception ex)
         {
             // The tray is optional. A shell failure (for example the native message window or
             // icon could not be created) must not end OnLaunched; callers already handle a
             // missing tray by keeping the shell window open on close.
-            Log.Error(ex, "Failed to create the tray companion. Continuing without a tray icon.");
-            _companionIntegration = null;
+            Log.Error(ex, "Failed to create the tray icon. Continuing without a tray icon.");
+            _trayIcon = null;
             return;
         }
 
-        var companion = _companionIntegration;
-        companion.SetUnreadIndicator(NotificationBuilder.LastSnapshot?.IsTrayIconIndicatorVisible == true);
-        companion.TryConfigureHotKey(
-            _preferencesService?.IsCompanionHotKeyEnabled ?? false,
-            GetConfiguredCompanionHotKey());
-        _ = EnableCompanionAsync(companion);
+        _trayIcon.SetUnreadIndicator(NotificationBuilder.LastSnapshot?.IsTrayIconIndicatorVisible == true);
     }
 
-    internal bool TryConfigureCompanionHotKey(bool enabled, HotKeyGesture gesture)
-        => _companionIntegration?.TryConfigureHotKey(enabled, gesture) ?? gesture.IsValid;
+    internal bool TryConfigureCompanionHotKey(bool enabled, HotKeyGesture gesture) => !enabled;
 
     internal bool TryConfigureVoiceHotKey(bool enabled, HotKeyGesture gesture, Wino.Mail.Controls.Core.VoiceBubble.VoiceBubbleInputMode mode = Wino.Mail.Controls.Core.VoiceBubble.VoiceBubbleInputMode.Voice)
-        => _companionIntegration?.TryConfigureVoiceHotKey(enabled, gesture, mode)
-           ?? Wino.Mail.WinUI.Services.Voice.VoiceBubbleHost.IsRegistrable(gesture.Normalize(), out _);
-
-    private HotKeyGesture GetConfiguredCompanionHotKey() => new(
-        _preferencesService?.CompanionHotKeyKey ?? HotKeyGesture.Default.Key,
-        _preferencesService?.CompanionHotKeyModifiers ?? HotKeyGesture.Default.Modifiers);
-
-    private async Task EnableCompanionAsync(MainTrayController companion)
-    {
-        await companion.SetCompanionEnabledAsync(_preferencesService?.IsCompanionEnabled ?? true);
-        await companion.SetReadinessAsync(_activationInfrastructureInitialized
-            ? _hasConfiguredAccounts ? CompanionReadinessState.Ready : CompanionReadinessState.NoAccounts
-            : CompanionReadinessState.Initializing);
-    }
+        => !enabled;
 
     private void DisposeTrayIcon()
     {
-        if (_companionIntegration == null)
-            return;
-
-        LogActivation("Disconnecting the tray companion.");
-        var companion = _companionIntegration;
-        _companionIntegration = null;
-        _ = companion.ShutdownAsync();
+        var tray = _trayIcon;
+        _trayIcon = null;
+        tray?.Dispose();
     }
 
     private void EnsurePreferenceChangedSubscription()
@@ -428,7 +361,7 @@ public partial class App : WinoApplication,
     private void UpdateTrayIconState(bool allowCreation)
     {
         var shouldCreateTrayIcon = ShouldCreateTrayIcon();
-        LogActivation($"Updating tray companion state. AllowCreation: {allowCreation}, ShouldCreate: {shouldCreateTrayIcon}, HasConfiguredAccounts: {_hasConfiguredAccounts}, AppCloseBehavior: {_preferencesService?.AppCloseBehavior.ToString() ?? "Unknown"}");
+        LogActivation($"Updating tray icon state. AllowCreation: {allowCreation}, ShouldCreate: {shouldCreateTrayIcon}, HasConfiguredAccounts: {_hasConfiguredAccounts}, AppCloseBehavior: {_preferencesService?.AppCloseBehavior.ToString() ?? "Unknown"}");
 
         if (!allowCreation || !shouldCreateTrayIcon)
         {
@@ -449,125 +382,6 @@ public partial class App : WinoApplication,
 
     private Task ActivateShellFromTrayAsync(WinoApplicationMode mode)
         => EnsureShellWindowAsync(mode, activateWindow: true);
-
-    private async Task ExecuteCompanionNavigationAsync(Func<Task> action, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-
-        if (!HasActivationUiThreadAccess())
-        {
-            await ExecuteOnActivationUiThreadAsync(async () =>
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                await action();
-            });
-            return;
-        }
-
-        await action();
-    }
-
-    private async Task FindCompanionContactAsync(string? query)
-    {
-        await EnsureShellWindowAsync(WinoApplicationMode.Contacts, activateWindow: true);
-        if (string.IsNullOrWhiteSpace(query))
-            return;
-
-        var contactsViewModel = Services.GetRequiredService<ContactsPageViewModel>();
-        var matches = await contactsViewModel.SearchContactsAsync(query, 1);
-        var match = matches.FirstOrDefault();
-        if (match != null)
-            await contactsViewModel.LoadAndSelectContactAsync(match.Id);
-    }
-
-    private async Task OpenCompanionSettingsAsync()
-    {
-        if (HasShellWindow())
-        {
-            await EnsureShellWindowAsync(WinoApplicationMode.Settings, activateWindow: true);
-            return;
-        }
-
-        // Building a new shell straight into Settings mode crashes Native AOT builds inside the
-        // navigation view. Bring the shell up the way a normal launch does, let it load, and then
-        // switch to Settings the way the in-app Settings entry does.
-        await EnsureShellWindowAsync(WinoApplicationMode.Mail, activateWindow: true);
-
-        var dispatcherQueue = GetActivationDispatcherQueue()
-                              ?? throw new InvalidOperationException("Activation UI dispatcher is not available.");
-        var shellLoaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        if (!dispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => shellLoaded.SetResult()))
-            throw new InvalidOperationException("Failed to enqueue activation work on the UI dispatcher.");
-
-        await shellLoaded.Task;
-
-        await ExecuteOnActivationUiThreadAsync(() =>
-        {
-            Services.GetRequiredService<INavigationService>().Navigate(WinoPage.SettingsPage);
-            return Task.CompletedTask;
-        });
-    }
-
-    private async Task OpenCompanionInboxAsync(Guid? accountId)
-    {
-        await EnsureShellWindowAsync(WinoApplicationMode.Mail, activateWindow: true);
-
-        await ExecuteOnActivationUiThreadAsync(async () =>
-        {
-            var mailShell = Services.GetRequiredService<MailAppShellViewModel>();
-            if (accountId is { } id && mailShell.MenuItems.TryGetAccountMenuItem(id, out IAccountMenuItem accountMenuItem))
-                await mailShell.ChangeLoadedAccountAsync(accountMenuItem, navigateInbox: true);
-        });
-    }
-
-    private async Task OpenCompanionNewMailAsync(Guid? accountId)
-    {
-        await EnsureShellWindowAsync(WinoApplicationMode.Mail, activateWindow: true);
-
-        var mailShell = Services.GetRequiredService<MailAppShellViewModel>();
-        if (accountId is { } id)
-        {
-            var account = await Services.GetRequiredService<IAccountService>().GetAccountAsync(id);
-            if (account?.IsMailAccessGranted == true)
-            {
-                await ExecuteOnActivationUiThreadAsync(() => mailShell.CreateNewMailForAsync(account));
-                return;
-            }
-        }
-
-        await ExecuteOnActivationUiThreadAsync(mailShell.HandleCreateNewMailAsync);
-    }
-
-    private async Task OpenCompanionNewEventAsync(Guid? accountId, DateTimeOffset? startAt)
-    {
-        await EnsureShellWindowAsync(WinoApplicationMode.Calendar, activateWindow: true);
-
-        Guid? calendarId = null;
-        if (accountId is { } id)
-        {
-            calendarId = (await Services.GetRequiredService<ICalendarService>().GetAccountCalendarsAsync(id))
-                .FirstOrDefault(calendar => !calendar.IsReadOnly)?.Id;
-        }
-
-        var start = startAt?.LocalDateTime ?? DateTime.Now;
-        var args = new CalendarEventComposeNavigationArgs
-        {
-            SelectedCalendarId = calendarId,
-            StartDate = start,
-            EndDate = start.AddHours(1),
-            RequireCalendarPickerWhenUnresolved = calendarId == null
-        };
-
-        await WaitForShellModeNavigationAsync();
-
-        await ExecuteOnActivationUiThreadAsync(() =>
-        {
-            Services.GetRequiredService<INavigationService>()
-                .Navigate(WinoPage.CalendarEventComposePage, args);
-            return Task.CompletedTask;
-        });
-    }
 
     /// <summary>
     /// Switching the shell's mode runs that mode's own first navigation; a page opened before it finishes is
@@ -685,19 +499,13 @@ public partial class App : WinoApplication,
         {
             // Every step before Application.Exit is bounded and guarded. A failure here must not
             // leave an exiting process alive without a window, which swallows every relaunch.
-            if (_companionIntegration != null)
+            try
             {
-                var companion = _companionIntegration;
-                _companionIntegration = null;
-
-                try
-                {
-                    await companion.ShutdownAsync().WaitAsync(TimeSpan.FromSeconds(3));
-                }
-                catch (Exception ex)
-                {
-                    Log.Warning(ex, "Tray companion shutdown did not complete during application exit.");
-                }
+                DisposeTrayIcon();
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Tray shutdown failed.");
             }
 
             try
@@ -874,8 +682,6 @@ public partial class App : WinoApplication,
             if (!isPlainLaunch && ShouldCreateTrayIcon())
             {
                 EnsureTrayIconCreated();
-                if (_companionIntegration != null)
-                    await _companionIntegration.SetReadinessAsync(CompanionReadinessState.Initializing);
             }
 
             await TranslationService.InitializeAsync();
@@ -918,7 +724,6 @@ public partial class App : WinoApplication,
         if (!_isExiting)
         {
             _ = SessionStartActivation.SyncRegistrationAsync();
-            StartBackgroundActivities();
         }
     }
 
@@ -1392,6 +1197,7 @@ public partial class App : WinoApplication,
         _ = ExecuteOnActivationUiThreadAsync(() =>
         {
             UpdateTrayIconState(allowCreation: true);
+            Services.GetRequiredService<IWinoWindowManager>().EnterBackgroundResourceSavingMode();
             return Task.CompletedTask;
         });
 
@@ -1606,7 +1412,7 @@ public partial class App : WinoApplication,
     public void Receive(TrayUnreadIndicatorChanged message)
     {
         // Shell_NotifyIcon belongs to the tray window's thread; a tray created later reads LastSnapshot.
-        _applicationDispatcherQueue?.TryEnqueue(() => _companionIntegration?.SetUnreadIndicator(message.IsVisible));
+        _applicationDispatcherQueue?.TryEnqueue(() => _trayIcon?.SetUnreadIndicator(message.IsVisible));
     }
 
     public void Receive(AccountSynchronizationCompleted message)
@@ -1619,8 +1425,6 @@ public partial class App : WinoApplication,
     public void Receive(AccountCreatedMessage message)
     {
         _hasConfiguredAccounts = true;
-        OnBackgroundContentChanged();
-        _ = _companionIntegration?.SetReadinessAsync(CompanionReadinessState.Ready);
         EnsurePreferenceChangedSubscription();
         QueueJumpListOptionsUpdateOnUiThread();
 
@@ -1659,13 +1463,7 @@ public partial class App : WinoApplication,
         MainWindow?.DispatcherQueue?.TryEnqueue(async () =>
         {
             // Create and activate ShellWindow — ActiveWindowChanged fires and rebinds the dispatcher.
-            var initialMode = account.IsMailAccessGranted
-                ? WinoApplicationMode.Mail
-                : account.IsCalendarAccessGranted
-                    ? WinoApplicationMode.Calendar
-                    : account.IsTaskAccessGranted
-                        ? WinoApplicationMode.Tasks
-                    : WinoApplicationMode.Contacts;
+            var initialMode = WinoApplicationMode.Mail;
             CreateWindow(
                 null,
                 AppEntryConstants.GetModeLaunchArgument(initialMode),
@@ -1719,10 +1517,6 @@ public partial class App : WinoApplication,
     public void Receive(WelcomeImportCompletedMessage message)
     {
         _hasConfiguredAccounts = message.ImportedMailboxCount > 0;
-        _ = _companionIntegration?.SetReadinessAsync(_hasConfiguredAccounts
-            ? CompanionReadinessState.Ready
-            : CompanionReadinessState.NoAccounts);
-
         var windowManager = Services.GetRequiredService<IWinoWindowManager>();
         if (windowManager.GetWindow(WinoWindowKind.Welcome) == null)
             return;
@@ -1773,7 +1567,6 @@ public partial class App : WinoApplication,
 
     public void Receive(AccountRemovedMessage message)
     {
-        OnBackgroundContentChanged();
         QueueJumpListOptionsUpdateOnUiThread();
 
         var windowManager = Services.GetRequiredService<IWinoWindowManager>();
@@ -1789,12 +1582,6 @@ public partial class App : WinoApplication,
     {
         var accounts = await _accountService!.GetAccountsAsync();
         _hasConfiguredAccounts = accounts.Any();
-        if (_companionIntegration != null)
-        {
-            await _companionIntegration.SetReadinessAsync(_hasConfiguredAccounts
-                ? CompanionReadinessState.Ready
-                : CompanionReadinessState.NoAccounts);
-        }
         if (_hasConfiguredAccounts)
             return;
 
@@ -1809,7 +1596,6 @@ public partial class App : WinoApplication,
 
     public void Receive(AccountUpdatedMessage message)
     {
-        OnBackgroundContentChanged();
         QueueJumpListOptionsUpdateOnUiThread();
     }
 
@@ -1848,33 +1634,6 @@ public partial class App : WinoApplication,
 
     private void PreferencesServiceChanged(object? sender, string propertyName)
     {
-        if (propertyName == nameof(IPreferencesService.IsCompanionEnabled))
-        {
-            _applicationDispatcherQueue.TryEnqueue(() =>
-            {
-                if (_companionIntegration is { } companion)
-                {
-                    var isEnabled = _preferencesService?.IsCompanionEnabled ?? true;
-                    _ = companion.SetCompanionEnabledAsync(isEnabled);
-                }
-            });
-            return;
-        }
-
-        if (propertyName is nameof(IPreferencesService.IsCompanionHotKeyEnabled) or
-            nameof(IPreferencesService.CompanionHotKeyKey) or
-            nameof(IPreferencesService.CompanionHotKeyModifiers))
-        {
-            _applicationDispatcherQueue.TryEnqueue(() =>
-            {
-                _companionIntegration?.TryConfigureHotKey(
-                    _preferencesService?.IsCompanionHotKeyEnabled ?? false,
-                    GetConfiguredCompanionHotKey());
-            });
-
-            return;
-        }
-
         if (propertyName is nameof(IPreferencesService.AppCloseBehavior) or nameof(IPreferencesService.IsSystemTrayIconEnabled))
         {
             UpdateTrayIconState(allowCreation: true);

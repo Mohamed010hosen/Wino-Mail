@@ -499,7 +499,10 @@ public class UnifiedImapSynchronizer
                         throw new IOException("IMAP FETCH omitted messages that still exist. The synchronization checkpoint was not advanced.");
                 }
 
-                var calendarMimeByUid = await DownloadCalendarHintedMimeAsync(remoteFolder, newSummaryBatch, cancellationToken).ConfigureAwait(false);
+                // Personal build: invitations, like other messages, download their full MIME only when opened.
+                var calendarMimeByUid = Wino.Core.Domain.Models.Accounts.AppModeVisibility.All.IsAvailable(Wino.Core.Domain.Enums.WinoApplicationMode.Calendar)
+                    ? await DownloadCalendarHintedMimeAsync(remoteFolder, newSummaryBatch, cancellationToken).ConfigureAwait(false)
+                    : new Dictionary<uint, MimeMessage>();
                 var rawHeadersByUid = await DownloadRawHeadersForDowngradedTextAsync(remoteFolder, newSummaryBatch, calendarMimeByUid, cancellationToken).ConfigureAwait(false);
 
                 downloadedMessageIds.AddRange(await ProcessSummariesCoreAsync(
