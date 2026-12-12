@@ -8,7 +8,7 @@ using Wino.Core.Domain;
 namespace Wino.Mail.WinUI.Services;
 
 // Personal build: a native icon opens mail directly. No companion window, voice host or content queries.
-internal sealed class MainTrayController : IDisposable
+internal sealed partial class MainTrayController : IDisposable
 {
     private readonly NativeTrayIcon _icon;
 
