@@ -1226,7 +1226,7 @@
                                 SelectionSnapshotChanged="MailListViewSelectionSnapshotChanged">
                                 <listview:ThreadedMailListView.ItemsPanel>
                                     <ItemsPanelTemplate>
-                                        <ItemsStackPanel AreStickyGroupHeadersEnabled="True" GroupPadding="4,0,4,4" />
+                                        <ItemsStackPanel AreStickyGroupHeadersEnabled="True" CacheLength="0.5" GroupPadding="4,0,4,4" />
                                     </ItemsPanelTemplate>
                                 </listview:ThreadedMailListView.ItemsPanel>
                                 <listview:ThreadedMailListView.ItemContainerTransitions>

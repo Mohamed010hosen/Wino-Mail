@@ -134,16 +134,18 @@ public sealed partial class WinoIntelligenceCoordinator : IWinoIntelligenceCoord
                 ? await _mailIntelligenceCoordinator.GetMessageStateAsync(context.LocalAccountId, context.MessageId, cancellationToken).ConfigureAwait(false)
                 : MailMessageIntelligenceState.Unsupported;
 
-            var language = ResolveSummaryLanguage();
-            var inference = context.InferenceProjection ??
-                            _contentProjector.Project(context.Html, MailContentProjectionProfile.Inference).Projection;
-            var cachedSummary = access.HasIntelligenceConsent || useCustomAi
-                ? await _mimeFileService.GetSummaryTextAsync(
+            string? cachedSummary = null;
+            if ((access.HasIntelligenceConsent || useCustomAi) &&
+                (context.InferenceProjection is not null || _mimeFileService.HasSummaryCache(context.LocalAccountId, context.FileId)))
+            {
+                var inference = context.InferenceProjection ??
+                                _contentProjector.Project(context.Html, MailContentProjectionProfile.Inference).Projection;
+                cachedSummary = await _mimeFileService.GetSummaryTextAsync(
                     context.LocalAccountId,
                     context.FileId,
-                    CreateSummaryCacheKey(inference, language),
-                    cancellationToken).ConfigureAwait(false)
-                : string.Empty;
+                    CreateSummaryCacheKey(inference, ResolveSummaryLanguage()),
+                    cancellationToken).ConfigureAwait(false);
+            }
             // The header is the entry point for consent, processing, and on-demand actions. An
             // account that owns the add-on must retain that entry point even before consent or
             // semantic indexing is enabled.

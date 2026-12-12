@@ -70,6 +70,9 @@ public interface IMimeFileService
 
     Task SaveTranslationMapJsonAsync(Guid accountId, Guid fileId, string cacheKey, string json, CancellationToken cancellationToken = default);
 
+    /// <summary>Whether a summary may exist. Its content key must still be verified before display.</summary>
+    bool HasSummaryCache(Guid accountId, Guid fileId);
+
     /// <summary>
     /// Returns cached summary text for the given mime resource if it exists.
     /// </summary>

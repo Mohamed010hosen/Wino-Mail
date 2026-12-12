@@ -1,5 +1,4 @@
-﻿using Wino.Core.Domain.Models.Platform;
-using Wino.Core.Helpers;
+﻿using Wino.Core.Helpers;
 using Microsoft.Extensions.DependencyInjection;
 using Serilog.Core;
 using Wino.Authentication.OAuth;
@@ -93,8 +92,7 @@ public static class CoreContainerSetup
             provider.GetRequiredService<ApplicationRuntimeInitialization>().RunBackgroundStartupAsync,
             provider.GetRequiredService<ISyncCoordinator>(),
             provider.GetRequiredService<IAutomaticReplyService>(),
-            provider.GetRequiredService<IPlatformCapabilities>().MailOnly ? null : provider.GetRequiredService<IMimeBackfillService>(),
-            windowActivity: provider.GetService<MailWindowActivity>()));
+            provider.GetRequiredService<IPlatformCapabilities>().MailOnly ? null : provider.GetRequiredService<IMimeBackfillService>()));
 
         services.AddTransient<IWinoRequestProcessor, WinoRequestProcessor>();
         services.AddTransient<IWinoRequestDelegator, WinoRequestDelegator>();

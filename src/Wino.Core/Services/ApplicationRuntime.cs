@@ -1,5 +1,4 @@
 #nullable enable
-using Wino.Core.Domain.Models.Platform;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -52,7 +51,6 @@ public sealed class ApplicationRuntime : IApplicationRuntime,
     private readonly ISyncCoordinator _coordinator;
     private readonly IAutomaticReplyService? _automaticReplies;
     private readonly IMimeBackfillService? _mimeBackfill;
-    private readonly MailWindowActivity? _windowActivity;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly SemaphoreSlim _autoSynchronizationSemaphore = new(1, 1);
     // When each account last had a FullFolders pass. Time-based rather than tick-based, because covered accounts
@@ -80,12 +78,11 @@ public sealed class ApplicationRuntime : IApplicationRuntime,
         IPreferencesService preferencesService, IPlatformCapabilities platformCapabilities, IMessenger messenger, IWinoLogger logger,
         Func<CancellationToken, Task> initializeServices, Func<CancellationToken, Task> backgroundStartup,
         ISyncCoordinator coordinator, IAutomaticReplyService? automaticReplies = null, IMimeBackfillService? mimeBackfill = null,
-        TimeProvider? timeProvider = null, MailWindowActivity? windowActivity = null)
+        TimeProvider? timeProvider = null)
     {
         _coordinator = coordinator;
         _automaticReplies = automaticReplies;
         _mimeBackfill = mimeBackfill;
-        _windowActivity = windowActivity;
         _synchronizationManager = synchronizationManager;
         _accountService = accountService;
         _preferencesService = preferencesService;
@@ -1372,9 +1369,9 @@ public sealed class ApplicationRuntime : IApplicationRuntime,
         var options = new MailSynchronizationOptions
         {
             AccountId = account.Id,
-            // Personal build: InboxOnly also pulls Sent, Drafts and Deleted. The IDLE path selects just INBOX.
-            // Keep a periodic reconciliation even on healthy sockets, without scanning every folder while hidden.
-            Type = personalImap && (!maintenanceDue || _windowActivity is { IsVisible: false })
+            // Personal build: the safety poll catches missing Inbox deliveries even with the shell open.
+            // Opening a folder and explicit Sync still refresh other folders.
+            Type = personalImap
                 ? MailSynchronizationType.IMAPIdle
                 : maintenanceDue ? MailSynchronizationType.FullFolders : MailSynchronizationType.InboxOnly
         };

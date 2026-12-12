@@ -7,16 +7,16 @@ namespace Wino.Core.Domain.Models.Platform;
 // Personal build: a login launch starts without a window. Background workers never touch WinUI.
 public sealed class MailWindowActivity
 {
-    private int _visible;
+    private int _active;
 
-    public bool IsVisible => Volatile.Read(ref _visible) != 0;
+    public bool IsActive => Volatile.Read(ref _active) != 0;
 
     public event Action? Changed;
 
-    public void SetVisible(bool visible)
+    public void SetActive(bool active)
     {
-        var next = visible ? 1 : 0;
-        if (Interlocked.Exchange(ref _visible, next) != next)
+        var next = active ? 1 : 0;
+        if (Interlocked.Exchange(ref _active, next) != next)
             Changed?.Invoke();
     }
 }

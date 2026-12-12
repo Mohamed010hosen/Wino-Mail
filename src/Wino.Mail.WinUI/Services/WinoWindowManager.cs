@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Serilog;
@@ -36,6 +37,7 @@ public partial class WinoWindowManager : IWinoWindowManager
     private readonly Dictionary<WindowEx, (WinoWindowKind Kind, string Name)> _windowKeys = [];
     private readonly Dictionary<WindowEx, AppWindow> _appWindows = [];
     private readonly HashSet<WindowEx> _visibleWindows = [];
+    private DispatcherQueueTimer? _focusGraceTimer;
     private int _backgroundModeEpoch;
     private bool _isBackgroundResourceSavingEnabled;
 
@@ -251,7 +253,19 @@ public partial class WinoWindowManager : IWinoWindowManager
             return;
 
         if (args.WindowActivationState == WindowActivationState.Deactivated)
+        {
+            // Personal build: wait through quick Alt-Tab switches and transfers to another Wino window.
+            if (!_isBackgroundResourceSavingEnabled && _focusGraceTimer is null)
+            {
+                var timer = window.DispatcherQueue.CreateTimer();
+                timer.Interval = TimeSpan.FromSeconds(30);
+                timer.IsRepeating = false;
+                timer.Tick += FocusGraceElapsed;
+                _focusGraceTimer = timer;
+                timer.Start();
+            }
             return;
+        }
 
         LeaveBackgroundResourceSavingMode();
 
@@ -311,7 +325,35 @@ public partial class WinoWindowManager : IWinoWindowManager
 
     private bool HasVisibleWindowsLocked() => _visibleWindows.Any(window => _windowKeys.ContainsKey(window));
 
-    public void EnterBackgroundResourceSavingMode()
+    private void FocusGraceElapsed(DispatcherQueueTimer timer, object args)
+    {
+        if (timer != _focusGraceTimer)
+            return;
+
+        CancelFocusGrace();
+        if (!OwnsForegroundWindow())
+            EnterSavingMode(allowVisible: true);
+    }
+
+    private static bool OwnsForegroundWindow()
+    {
+        GetWindowThreadProcessId(GetForegroundWindow(), out var processId);
+        return processId == Environment.ProcessId;
+    }
+
+    private void CancelFocusGrace()
+    {
+        if (_focusGraceTimer is not { } timer)
+            return;
+
+        _focusGraceTimer = null;
+        timer.Stop();
+        timer.Tick -= FocusGraceElapsed;
+    }
+
+    public void EnterBackgroundResourceSavingMode() => EnterSavingMode(allowVisible: false);
+
+    private void EnterSavingMode(bool allowVisible)
     {
         if (IsApplicationExiting())
         {
@@ -323,19 +365,20 @@ public partial class WinoWindowManager : IWinoWindowManager
 
         lock (_syncLock)
         {
-            if (_isBackgroundResourceSavingEnabled || HasVisibleWindowsLocked())
+            if (_isBackgroundResourceSavingEnabled || (!allowVisible && HasVisibleWindowsLocked()))
                 return;
 
             _isBackgroundResourceSavingEnabled = true;
             epoch = ++_backgroundModeEpoch;
         }
 
-        _activity.SetVisible(false);
+        CancelFocusGrace();
+        _activity.SetActive(false);
         SetEfficiencyMode(true);
         // Trim decoded images on the UI thread. Trim does not construct a reader on a login launch.
         try { _mailEngine.Trim(MemoryTrimLevel.Low); }
         catch (Exception ex) { Log.Debug(ex, "Could not trim mail renderer caches."); }
-        ScheduleWorkingSetTrim(epoch);
+        ScheduleWorkingSetTrim(epoch, allowVisible);
     }
 
     private void LeaveBackgroundResourceSavingMode()
@@ -349,14 +392,15 @@ public partial class WinoWindowManager : IWinoWindowManager
             _isBackgroundResourceSavingEnabled = false;
         }
 
-        _activity.SetVisible(true);
+        CancelFocusGrace();
+        _activity.SetActive(true);
         if (shouldDisable)
         {
             SetEfficiencyMode(false);
         }
     }
 
-    private void ScheduleWorkingSetTrim(int epoch)
+    private void ScheduleWorkingSetTrim(int epoch, bool allowVisible)
     {
         _ = Task.Run(async () =>
         {
@@ -366,7 +410,7 @@ public partial class WinoWindowManager : IWinoWindowManager
             {
                 if (epoch != _backgroundModeEpoch ||
                     !_isBackgroundResourceSavingEnabled ||
-                    HasVisibleWindowsLocked() ||
+                    (allowVisible ? OwnsForegroundWindow() : HasVisibleWindowsLocked()) ||
                     IsApplicationExiting())
                 {
                     return;
@@ -448,6 +492,12 @@ public partial class WinoWindowManager : IWinoWindowManager
         public uint ControlMask;
         public uint StateMask;
     }
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetForegroundWindow();
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetWindowThreadProcessId(nint windowHandle, out uint processId);
 
     [LibraryImport("kernel32.dll")]
     private static partial IntPtr GetCurrentProcess();

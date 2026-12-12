@@ -904,6 +904,15 @@
             AutomationProperties.AutomationId="CalendarPaneDatePickerHost"
             AutomationProperties.Name="{x:Bind domain:Translator.Accessibility_CalendarDatePicker, Mode=OneTime}"
             Style="{StaticResource ShellPaneHostNavigationViewItemStyle}">
+            <!-- Personal build: load the calendar style only if the date picker is instantiated. -->
+            <muxc:NavigationViewItem.Resources>
+                <ResourceDictionary>
+                    <ResourceDictionary.MergedDictionaries>
+                        <ResourceDictionary Source="/Styles/CalendarThemeResources.xaml" />
+                        <ResourceDictionary Source="/Styles/CalendarViewStyles.xaml" />
+                    </ResourceDictionary.MergedDictionaries>
+                </ResourceDictionary>
+            </muxc:NavigationViewItem.Resources>
             <coreControls:ShellCalendarView
                 Margin="12,0,12,8"
                 HorizontalAlignment="Stretch"

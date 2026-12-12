@@ -116,6 +116,7 @@ public partial class MailListPageViewModel : MailBaseViewModel,
 
     private readonly IAccountService _accountService;
     private readonly IMailDialogService _mailDialogService;
+    private readonly bool _mailOnly;
     private readonly IMailService _mailService;
     private readonly IMimeFileService _mimeFileService;
     private readonly INotificationBuilder _notificationBuilder;
@@ -311,6 +312,8 @@ public partial class MailListPageViewModel : MailBaseViewModel,
     [NotifyCanExecuteChangedFor(nameof(LoadMoreItemsCommand))]
     public partial bool FinishedLoading { get; set; } = false;
 
+    public event EventHandler FirstPageReady = delegate { };
+
     public bool CanLoadMoreItems => !IsInitializingFolder && !IsOnlineSearchEnabled && !FinishedLoading;
 
     [ObservableProperty]
@@ -422,8 +425,10 @@ public partial class MailListPageViewModel : MailBaseViewModel,
                                  IScheduledSendService scheduledSends = null,
                                  IMailFollowUpService followUps = null,
                                  IAdvancedSearchService advancedSearch = null,
-                                 ICustomAiService customAiService = null) : base(messenger)
+                                 ICustomAiService customAiService = null,
+                                 IPlatformCapabilities platformCapabilities = null) : base(messenger)
     {
+        _mailOnly = platformCapabilities?.MailOnly == true;
         _virtualFolderService = virtualFolderService;
         _advancedSearch = advancedSearch;
         _followUps = followUps;
@@ -3609,6 +3614,10 @@ public partial class MailListPageViewModel : MailBaseViewModel,
                     isDoingOnlineSearch,
                     false);
 
+                // Personal build: start with one short page. Scrolling keeps the regular cursor and batch size.
+                if (_mailOnly && !context.IsSearchMode && !isDoingOnlineSearch)
+                    options = options with { Take = 30 };
+
                 page = !isDoingOnlineSearch && SkipsKeywordSearch(context.Query, context.SearchCriteria)
                     ? EmptyMailFetchPage
                     : await _mailService
@@ -3679,6 +3688,8 @@ public partial class MailListPageViewModel : MailBaseViewModel,
                 NotifyItemFoundState();
                 IsBarOpen = false;
                 publishedFinishedState = true;
+                if (_mailOnly && !context.IsSearchMode && page.HasMore)
+                    FirstPageReady?.Invoke(this, EventArgs.Empty);
             });
 
             return true;
@@ -3753,6 +3764,39 @@ public partial class MailListPageViewModel : MailBaseViewModel,
 
     #region Receivers
 
+    // Personal build: use cached rows immediately and request just the physical folder being viewed.
+    private async Task RefreshOpenedFolderAsync(IBaseFolderMenuItem menu, long generation)
+    {
+        if (menu is not (IFolderMenuItem or IMergedAccountFolderMenuItem))
+            return;
+
+        var handlingFolders = menu.HandlingFolders;
+        if (handlingFolders is null)
+            return;
+
+        var groups = handlingFolders
+            .Where(folder => folder.IsSelectable && folder.IsSynchronizationEnabled &&
+                             folder.SpecialFolderType != SpecialFolderType.Inbox)
+            .GroupBy(folder => folder.MailAccountId);
+        foreach (var group in groups)
+        {
+            var account = menu is IFolderMenuItem single ? single.ParentAccount
+                : await _accountService.GetAccountAsync(group.Key).ConfigureAwait(false);
+            if (generation != Volatile.Read(ref folderChangeGeneration))
+                return;
+            if (account is not { ProviderType: MailProviderType.IMAP4, IsMailAccessGranted: true })
+                continue;
+
+            Messenger.Send(new NewMailSynchronizationRequested(new MailSynchronizationOptions
+            {
+                AccountId = group.Key,
+                Type = MailSynchronizationType.CustomFolders,
+                SynchronizationFolderIds = group.Select(folder => folder.Id).Distinct().ToList(),
+                ExcludeMustHaveFolders = true
+            }));
+        }
+    }
+
     async void IRecipient<ActiveMailFolderChangedEvent>.Receive(ActiveMailFolderChangedEvent message)
     {
         var changeGeneration = Interlocked.Increment(ref folderChangeGeneration);
@@ -3822,6 +3866,8 @@ public partial class MailListPageViewModel : MailBaseViewModel,
             }
 
             message.FolderInitLoadAwaitTask?.TrySetResult(loaded);
+            if (loaded && _mailOnly && changeGeneration == Volatile.Read(ref folderChangeGeneration))
+                await RefreshOpenedFolderAsync(message.BaseFolderMenuItem, changeGeneration);
         }
         catch (Exception ex)
         {
@@ -3941,6 +3987,26 @@ public partial class MailListPageViewModel : MailBaseViewModel,
                     requestVersion != Volatile.Read(ref mailNavigationRequestVersion))
                 {
                     return;
+                }
+
+                // Personal build: a burst can move the toast target beyond the first page.
+                // Insert that one local row without advancing the normal pagination cursor.
+                if (_mailOnly && !MailCollection.ContainsMailUniqueId(message.UniqueMailId))
+                {
+                    if (!await WaitForCurrentFolderInitializationAsync().ConfigureAwait(false))
+                        return;
+
+                    var generation = Volatile.Read(ref mailLoadGeneration);
+                    var target = await PrepareMailViewModelsAsync([mailCopy]).ConfigureAwait(false);
+                    await MailCollection.AddRangeAsync(target, clearIdCache: false,
+                        shouldApply: () => generation == Volatile.Read(ref mailLoadGeneration) &&
+                                           requestVersion == Volatile.Read(ref mailNavigationRequestVersion) &&
+                                           !MailCollection.ContainsMailUniqueId(message.UniqueMailId) &&
+                                           MatchesActiveListScope(mailCopy),
+                        isPreferred: MatchesActiveListSeed).ConfigureAwait(false);
+                    if (generation != Volatile.Read(ref mailLoadGeneration) ||
+                        requestVersion != Volatile.Read(ref mailNavigationRequestVersion))
+                        return;
                 }
 
                 Messenger.Send(new SelectMailItemContainerEvent(message.UniqueMailId, message.ScrollToItem));

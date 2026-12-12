@@ -288,7 +288,7 @@ internal sealed class SearchIndexWorker : IDisposable
                         continue;
                     }
 
-                    if (_windowActivity is { IsVisible: false } && _deletes.IsEmpty)
+                    if (_windowActivity is { IsActive: false } && _deletes.IsEmpty)
                     {
                         store?.Dispose();
                         store = null;
@@ -304,7 +304,7 @@ internal sealed class SearchIndexWorker : IDisposable
                     }
 
                     hasWork |= ApplyDeletes(store);
-                    if (_windowActivity is { IsVisible: false })
+                    if (_windowActivity is { IsActive: false })
                         continue;
 
                     hasWork |= IndexNextQueuedBatch(store);

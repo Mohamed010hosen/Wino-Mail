@@ -140,6 +140,14 @@ public sealed partial class ThreadedMailListView : WinoMailListView
         });
     }
 
+    // Personal build: a short first page can fit entirely on a tall display. No scroll event fires there.
+    internal void FillViewportIfNeeded()
+    {
+        if (IsLoaded && _scrollViewer is { ViewportHeight: > 0, ScrollableHeight: <= 0 } &&
+            LoadMoreCommand?.CanExecute(null) == true)
+            LoadMoreCommand.Execute(null);
+    }
+
     private void OnScrollViewerViewChanged(object? sender, ScrollViewerViewChangedEventArgs args)
     {
         if (_scrollViewer is null || _scrollViewer.ScrollableHeight <= 0)

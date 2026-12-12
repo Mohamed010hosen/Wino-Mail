@@ -13,6 +13,16 @@
     xmlns:winuiHelpers="using:Wino.Mail.WinUI.Helpers"
     mc:Ignorable="d">
 
+    <viewsAbstract:CalendarPageAbstract.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/Styles/CalendarThemeResources.xaml" />
+                <ResourceDictionary Source="/Styles/WinoCalendarTypeSelectorControl.xaml" />
+                <ResourceDictionary Source="/Styles/CalendarViewStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </viewsAbstract:CalendarPageAbstract.Resources>
+
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
