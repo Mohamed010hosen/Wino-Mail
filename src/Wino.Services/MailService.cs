@@ -421,9 +421,12 @@ public partial class MailService : BaseDatabaseService, IMailService
         bool countOnly = false)
     {
         var sql = new StringBuilder();
+        var countVirtualMessages = countOnly && options.VirtualFolder != null && !options.DeduplicateByServerId;
         if (countOnly)
         {
             sql.Append("SELECT COUNT(*) FROM (SELECT 1 FROM MailCopy INNER JOIN MailItemFolder ON MailCopy.FolderId = MailItemFolder.Id");
+            if (countVirtualMessages)
+                sql.Append(" INNER JOIN MailAccount ON MailAccount.Id = MailItemFolder.MailAccountId");
             if (options.IsCategoryView)
                 sql.Append(" INNER JOIN MailCategoryAssignment ON MailCopy.UniqueId = MailCategoryAssignment.MailCopyUniqueId");
         }
@@ -610,9 +613,14 @@ public partial class MailService : BaseDatabaseService, IMailService
 
         if (countOnly)
         {
-            sql.Append(options.DeduplicateByServerId
-                ? " GROUP BY MailItemFolder.MailAccountId, CASE WHEN TRIM(COALESCE(MailCopy.Id, '')) = '' THEN MailCopy.UniqueId ELSE MailCopy.Id END)"
-                : " GROUP BY MailCopy.UniqueId)");
+            // Personal build: match MailConversationIdentity.MessageKey after filtering the virtual folder.
+            if (countVirtualMessages)
+                sql.Append($" GROUP BY MailItemFolder.MailAccountId, CASE WHEN MailAccount.ProviderType = {(int)MailProviderType.Gmail} " +
+                           "AND TRIM(COALESCE(MailCopy.Id, '')) <> '' THEN 'gmail:' || MailCopy.Id ELSE MailCopy.UniqueId END)");
+            else if (options.DeduplicateByServerId)
+                sql.Append(" GROUP BY MailItemFolder.MailAccountId, CASE WHEN TRIM(COALESCE(MailCopy.Id, '')) = '' THEN MailCopy.UniqueId ELSE MailCopy.Id END)");
+            else
+                sql.Append(" GROUP BY MailCopy.UniqueId)");
 
             return (sql.ToString(), parameters.ToArray());
         }

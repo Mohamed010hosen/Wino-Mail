@@ -383,21 +383,16 @@ public partial class WinoWindowManager : IWinoWindowManager
 
     private void LeaveBackgroundResourceSavingMode()
     {
-        var shouldDisable = false;
-
         lock (_syncLock)
         {
             _backgroundModeEpoch++;
-            shouldDisable = _isBackgroundResourceSavingEnabled;
             _isBackgroundResourceSavingEnabled = false;
         }
 
         CancelFocusGrace();
+        // Personal build: restore on every activation, even if another program changed our priority.
+        SetEfficiencyMode(false);
         _activity.SetActive(true);
-        if (shouldDisable)
-        {
-            SetEfficiencyMode(false);
-        }
     }
 
     private void ScheduleWorkingSetTrim(int epoch, bool allowVisible)
@@ -446,7 +441,8 @@ public partial class WinoWindowManager : IWinoWindowManager
             var state = new ProcessPowerThrottlingState
             {
                 Version = ProcessPowerThrottlingCurrentVersion,
-                ControlMask = enabled ? ProcessPowerThrottlingExecutionSpeed : 0,
+                // Personal build: explicitly turn EcoQoS off in the foreground, retaining control of the flag.
+                ControlMask = ProcessPowerThrottlingExecutionSpeed,
                 StateMask = enabled ? ProcessPowerThrottlingExecutionSpeed : 0
             };
 
