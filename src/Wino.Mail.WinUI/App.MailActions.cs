@@ -108,7 +108,8 @@ public partial class App
                 CreateThreads: false, IsFocusedOnly: null, SearchQuery: string.Empty, Take: 100)
             {
                 ExcludeDrafts = true,
-                VirtualFolder = new VirtualFolderQuery(MailFilterMatchMode.All, [], [account.Id], IncludeJunkDeletedDrafts: true)
+                VirtualFolder = new VirtualFolderQuery(MailFilterMatchMode.All, Array.Empty<VirtualFolderCondition>(),
+                    new[] { account.Id }, IncludeJunkDeletedDrafts: true)
             };
 
             MailFetchCursor? cursor = null;

@@ -583,7 +583,7 @@ public class NotificationBuilder : INotificationBuilder
         var replaced = await ShowLatestCodeAsync(account.Id, mailItem.FromAddress, mailItem.UniqueId, mailItem.CreationDate,
             () => ShowNotificationAsync(NotificationHostApplication.Mail, builder, tag, preferences));
         if (replaced is { } olderId)
-            QueueRemoveNotifications([olderId]);
+            QueueRemoveNotifications(new[] { olderId });
     }
 
     // Only remove the previous notification once its replacement has actually been delivered.
