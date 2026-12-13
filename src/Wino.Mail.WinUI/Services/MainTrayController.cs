@@ -12,11 +12,12 @@ internal sealed partial class MainTrayController : IDisposable
 {
     private readonly NativeTrayIcon _icon;
 
-    public MainTrayController(DispatcherQueue dispatcher, Func<Task> openMail, Func<Task> exit)
+    public MainTrayController(DispatcherQueue dispatcher, Func<Task> openMail, Func<Task> markAllRead, Func<Task> exit)
     {
         IReadOnlyList<NativeTrayIcon.NativeTrayMenuItem> menu = new NativeTrayIcon.NativeTrayMenuItem[]
         {
             new(Translator.SystemTrayMenu_ShowWino, openMail, IsDefault: true),
+            new(Translator.FolderOperation_MarkAllAsRead + "…", markAllRead),
             NativeTrayIcon.NativeTrayMenuItem.Separator(),
             new(Translator.SystemTrayMenu_ExitWino, exit)
         };

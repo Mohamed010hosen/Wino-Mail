@@ -824,6 +824,7 @@
   "FolderOperation_DontSync": "Don't sync this folder",
   "FolderOperation_Empty": "Empty this folder",
   "FolderOperation_MarkAllAsRead": "Mark all as read",
+  "Tray_MarkAllReadQuestion": "Mark {0} unread messages across all accounts as read? This includes spam and trash. Drafts and snoozed mail are excluded.",
   "FolderOperation_Move": "Move",
   "FolderOperation_None": "None",
   "FolderOperation_Pin": "Pin",

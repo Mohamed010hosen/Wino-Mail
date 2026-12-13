@@ -115,7 +115,8 @@ public class NotificationBuilder : INotificationBuilder
         // Personal build: each inbox item gets a stable toast tag and its own navigation target.
         // A failed lookup or a rejected toast must not suppress the rest of a burst.
         var accounts = await _accountService.GetAccountsAsync();
-        foreach (var item in downloadedMailItems)
+        // Personal build: newest first so an older code in the same sync never replaces the latest one.
+        foreach (var item in downloadedMailItems.OrderByDescending(item => item.CreationDate))
         {
             try
             {
@@ -129,7 +130,7 @@ public class NotificationBuilder : INotificationBuilder
 
                 var settings = NotificationSettingsResolver.ResolveMail(_preferencesService, account.Preferences);
                 if (settings.IsEnabled && NotificationContentRules.IsWithinNotificationScope(mail, settings with { Scope = MailNotificationScope.InboxOnly }))
-                    await CreateSingleNotificationAsync(mail, account.Preferences);
+                    await CreateSingleNotificationAsync(mail, account);
             }
             catch (Exception ex)
             {
@@ -559,11 +560,54 @@ public class NotificationBuilder : INotificationBuilder
         await ShowNotificationAsync(NotificationHostApplication.Tasks, builder, $"task-reminder-{task.Id:N}", accountPreferences).ConfigureAwait(false);
     }
 
-    private async Task CreateSingleNotificationAsync(MailCopy mailItem, MailAccountPreferences? accountPreferences = null)
-    {
-        var builder = BuildSingleMailNotification(mailItem, accountPreferences);
+    // Personal build: share only short-lived toast IDs across transient builders. Never retain the codes.
+    private static readonly SemaphoreSlim CodeToastGate = new(1, 1);
+    private static readonly Dictionary<(Guid Account, string Sender), (DateTime Sent, Guid Id, long Expires)> RecentCodes = new();
 
-        await ShowNotificationAsync(NotificationHostApplication.Mail, builder, mailItem.UniqueId.ToString(), accountPreferences);
+    private async Task CreateSingleNotificationAsync(MailCopy mailItem, MailAccount? account = null)
+    {
+        var preferences = account?.Preferences;
+        var builder = BuildSingleMailNotification(mailItem, preferences, out var hasCode);
+        if (!string.IsNullOrWhiteSpace(account?.Name) &&
+            !NotificationSettingsResolver.HidesNotificationContent(preferences) &&
+            NotificationSettingsResolver.ResolveMail(_preferencesService, preferences).Content != MailNotificationContent.Nothing)
+            builder.SetAttributionText(account.Name);
+
+        var tag = mailItem.UniqueId.ToString();
+        if (!hasCode || account == null || string.IsNullOrWhiteSpace(mailItem.FromAddress))
+        {
+            await ShowNotificationAsync(NotificationHostApplication.Mail, builder, tag, preferences);
+            return;
+        }
+
+        var replaced = await ShowLatestCodeAsync(account.Id, mailItem.FromAddress, mailItem.UniqueId, mailItem.CreationDate,
+            () => ShowNotificationAsync(NotificationHostApplication.Mail, builder, tag, preferences));
+        if (replaced is { } olderId)
+            QueueRemoveNotifications([olderId]);
+    }
+
+    // Only remove the previous notification once its replacement has actually been delivered.
+    private static async Task<Guid?> ShowLatestCodeAsync(Guid accountId, string sender, Guid id, DateTime sent, Func<Task<bool>> deliver)
+    {
+        await CodeToastGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var now = Environment.TickCount64;
+            foreach (var expired in RecentCodes.Where(pair => pair.Value.Expires <= now).Select(pair => pair.Key).ToArray())
+                RecentCodes.Remove(expired);
+
+            var key = (accountId, sender.Trim().ToUpperInvariant());
+            var previous = RecentCodes.GetValueOrDefault(key);
+            if (previous.Id == id || previous.Sent > sent || !await deliver().ConfigureAwait(false))
+                return null;
+
+            RecentCodes[key] = (sent, id, now + 60_000);
+            return previous.Id == Guid.Empty ? null : previous.Id;
+        }
+        finally
+        {
+            CodeToastGate.Release();
+        }
     }
 
     /// <summary>
@@ -582,7 +626,7 @@ public class NotificationBuilder : INotificationBuilder
         if (!_notificationPolicyService.Evaluate(NotificationKind.Mail, accountPreferences, deliveryTime).ShouldDeliver)
             return null;
 
-        var builder = BuildSingleMailNotification(mailItem, accountPreferences);
+        var builder = BuildSingleMailNotification(mailItem, accountPreferences, out _);
         builder.SetAttributionText(Translator.MailListGroup_BackFromSnooze);
 
         var notification = builder.BuildNotification();
@@ -620,7 +664,7 @@ public class NotificationBuilder : INotificationBuilder
         await ShowNotificationAsync(NotificationHostApplication.Mail, builder, tag, accountPreferences).ConfigureAwait(false);
     }
 
-    private AppNotificationBuilder BuildSingleMailNotification(MailCopy mailItem, MailAccountPreferences? accountPreferences)
+    private AppNotificationBuilder BuildSingleMailNotification(MailCopy mailItem, MailAccountPreferences? accountPreferences, out bool hasCode)
     {
         var settings = NotificationSettingsResolver.ResolveMail(_preferencesService, accountPreferences);
         var hidesContent = NotificationSettingsResolver.HidesNotificationContent(accountPreferences);
@@ -647,6 +691,19 @@ public class NotificationBuilder : INotificationBuilder
         builder.AddArgument(Constants.ToastActionKey, MailOperation.Navigate.ToString());
         builder.AddArgument(Constants.ToastModeKey, Constants.ToastModeMail);
 
+        // Personal build: the first button copies the code and targets only this message.
+        var code = !hidesContent && !_appLockService.AreNotificationsReadOnly &&
+                   settings.Content is MailNotificationContent.SenderSubject or MailNotificationContent.SenderSubjectPreview
+            ? VerificationCodeExtractor.FromHeader(mailItem.Subject, mailItem.PreviewText)
+            : null;
+        hasCode = code != null;
+        if (code != null)
+        {
+            builder.AddButton(CreateButton(string.Format(Translator.Notification_CopyCode, code), "copy")
+                .AddArgument(Constants.ToastCopyCodeKey, code)
+                .AddArgument(Constants.ToastMailUniqueIdKey, mailItem.UniqueId.ToString()));
+        }
+
         // Reply, Reply all and Forward open the message, so a hidden toast drops them.
         // A toast outlives the window, so an app with the lock on offers no action that works without unlocking.
         var (firstAction, secondAction) = GetConfiguredMailNotificationActions();
@@ -657,14 +714,6 @@ public class NotificationBuilder : INotificationBuilder
                 continue;
 
             builder.AddButton(CreateMailNotificationActionButton(action, mailItem.UniqueId));
-        }
-
-        // A sign-in or verification code gets a Copy code button, unless the toast may not show the mail's content.
-        if (!hidesContent && settings.Content != MailNotificationContent.Nothing &&
-            (VerificationCodeExtractor.TryExtract(mailItem.Subject) ?? VerificationCodeExtractor.TryExtract(mailItem.PreviewText)) is { } code)
-        {
-            builder.AddButton(CreateButton(string.Format(Translator.Notification_CopyCode, code), "copy")
-                .AddArgument(Constants.ToastCopyCodeKey, code));
         }
 
         builder.AddButton(CreateDismissButton());
@@ -814,7 +863,7 @@ public class NotificationBuilder : INotificationBuilder
     /// and the per-account overrides are all resolved here so no caller can bypass one of them.
     /// Suppressed notifications are dropped rather than queued.
     /// </summary>
-    private async Task ShowNotificationAsync(
+    private async Task<bool> ShowNotificationAsync(
         NotificationHostApplication application,
         AppNotificationBuilder builder,
         string? tag = null,
@@ -824,7 +873,7 @@ public class NotificationBuilder : INotificationBuilder
         var decision = _notificationPolicyService.Evaluate(kindOverride ?? ToNotificationKind(application), accountPreferences, DateTimeOffset.Now);
 
         if (!decision.ShouldDeliver)
-            return;
+            return false;
 
         var notification = builder.BuildNotification();
 
@@ -834,6 +883,7 @@ public class NotificationBuilder : INotificationBuilder
         }
 
         await _notificationHostClient.ShowAsync(application, notification).ConfigureAwait(false);
+        return true;
     }
 
     private void QueueShowNotification(

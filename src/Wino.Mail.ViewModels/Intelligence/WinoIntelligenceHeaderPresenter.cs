@@ -602,8 +602,9 @@ public sealed partial class WinoIntelligenceHeaderPresenter : ObservableObject, 
     /// any subscription or classification.
     /// </summary>
     private string DetectVerificationCode()
-        => VerificationCodeExtractor.TryExtract(_subject)
-           ?? VerificationCodeExtractor.TryExtract(_readerText ?? _inferenceProjection?.NormalizedText)
+        // Personal build: use the same subject/preview matching as the toast, plus the loaded body.
+        => VerificationCodeExtractor.FromHeader(_subject, _currentMailItem?.MailCopy.PreviewText)
+           ?? VerificationCodeExtractor.FromHeader(_subject, _readerText ?? _inferenceProjection?.NormalizedText)
            ?? string.Empty;
 
     /// <summary>Cancels every request of the current context and hides the header.</summary>

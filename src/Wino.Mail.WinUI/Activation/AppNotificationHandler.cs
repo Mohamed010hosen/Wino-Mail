@@ -46,7 +46,7 @@ internal sealed class AppNotificationHandler
         var toastArgs = route.AppNotificationArgs
                         ?? throw new ArgumentException("Startup app-notification activation requires notification arguments.", nameof(route));
 
-        _host.LogActivation($"Processing app-notification activation from startup. Arguments: {toastArgs.Argument}");
+        _host.LogActivation("Processing app-notification activation from startup.");
 
         if (route.NotificationRoute.ExecuteAsync == null)
         {
@@ -111,12 +111,16 @@ internal sealed class AppNotificationHandler
     {
         if (!ToastActivationResolver.TryParse(toastArgument, out var toastArguments))
         {
-            _host.LogActivation($"Ignoring non-toast launch argument: {toastArgument}");
+            _host.LogActivation("Ignoring non-toast launch argument.");
             return Task.CompletedTask;
         }
 
         return HandleActivationAsync(toastArguments, userInput);
     }
+
+    internal static NotificationResponse MarkReadResponse(Guid uniqueId)
+        => new(NotificationResponseKind.Action, NotificationActionIdentifiers.MailAction(MailOperation.MarkAsRead),
+            null, null, new Dictionary<string, string> { [Constants.ToastMailUniqueIdKey] = uniqueId.ToString() });
 
     private bool TryCreateActivationRoute(NotificationArguments toastArguments,
                                           IDictionary<string, string>? userInput,
@@ -132,11 +136,18 @@ internal sealed class AppNotificationHandler
         if (toastArguments.TryGetValue(Constants.ToastCopyCodeKey, out string copyCode) &&
             !string.IsNullOrWhiteSpace(copyCode))
         {
-            route = new NotificationActivationRoute(NotificationActivationPath.CopyCode, false, () =>
+            // Personal build: a legacy toast without an ID can still copy, but must never guess a message.
+            toastArguments.TryGetValue(Constants.ToastMailUniqueIdKey, out string codeMailId);
+            route = new NotificationActivationRoute(NotificationActivationPath.CopyCode, false, async () =>
             {
                 if (!Win32Clipboard.TrySetText(copyCode))
+                {
                     _host.LogActivation("Copying the notification code to the clipboard failed.");
-                return Task.CompletedTask;
+                    return;
+                }
+
+                if (Guid.TryParse(codeMailId, out var id))
+                    await _host.HandleNotificationResponseAsync(MarkReadResponse(id));
             });
             return true;
         }

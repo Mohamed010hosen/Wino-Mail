@@ -18,6 +18,8 @@ public interface IImapSynchronizer
     ImapIdleStatus IdleStatus { get; }
 
     Task<List<NewMailItemPackage>> CreateNewMailPackagesAsync(ImapMessageCreationPackage message, MailItemFolder assignedFolder, CancellationToken cancellationToken = default);
+    // Personal build: wake the running listener after connectivity returns.
+    void OnNetworkRestored();
     Task StartIdleClientAsync();
     Task StopIdleClientAsync();
     Task PreWarmClientPoolAsync();

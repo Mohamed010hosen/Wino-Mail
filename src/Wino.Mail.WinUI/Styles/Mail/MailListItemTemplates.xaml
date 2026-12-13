@@ -269,6 +269,22 @@
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             Icon="Clock"
                             ToolTipService.ToolTip="{x:Bind ScheduledSendIndicatorText, Mode=OneWay}" />
+                        <Button
+                            x:Name="CopyVerificationCodeButton"
+                            MinWidth="24"
+                            MinHeight="22"
+                            Padding="4,1"
+                            VerticalAlignment="Center"
+                            x:Load="{x:Bind HasVerificationCode, Mode=OneWay}"
+                            AutomationProperties.Name="{x:Bind domain:Translator.Intelligence_ActionCopyCode, Mode=OneTime}"
+                            Click="CopyVerificationCode_Click"
+                            Style="{StaticResource SubtleButtonStyle}"
+                            ToolTipService.ToolTip="{x:Bind domain:Translator.Intelligence_ActionCopyCode, Mode=OneTime}">
+                            <coreControls:WinoFontIcon
+                                FontFamily="{ThemeResource WinoIconFontFamily}"
+                                FontSize="14"
+                                Icon="Copy" />
+                        </Button>
                         <ContentPresenter
                             x:Name="AttachmentSymbolPresenter"
                             VerticalAlignment="Center"
@@ -485,6 +501,22 @@
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             Icon="Clock"
                             ToolTipService.ToolTip="{x:Bind ScheduledSendIndicatorText, Mode=OneWay}" />
+                        <Button
+                            x:Name="CopyVerificationCodeButton"
+                            MinWidth="24"
+                            MinHeight="22"
+                            Padding="4,1"
+                            VerticalAlignment="Center"
+                            x:Load="{x:Bind HasVerificationCode, Mode=OneWay}"
+                            AutomationProperties.Name="{x:Bind domain:Translator.Intelligence_ActionCopyCode, Mode=OneTime}"
+                            Click="CopyVerificationCode_Click"
+                            Style="{StaticResource SubtleButtonStyle}"
+                            ToolTipService.ToolTip="{x:Bind domain:Translator.Intelligence_ActionCopyCode, Mode=OneTime}">
+                            <coreControls:WinoFontIcon
+                                FontFamily="{ThemeResource WinoIconFontFamily}"
+                                FontSize="14"
+                                Icon="Copy" />
+                        </Button>
                         <ContentPresenter
                             x:Name="AttachmentSymbolPresenter"
                             VerticalAlignment="Center"
@@ -727,6 +759,22 @@
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Icon="Clock"
                                 ToolTipService.ToolTip="{x:Bind ScheduledSendIndicatorText, Mode=OneWay}" />
+                            <Button
+                                x:Name="CopyVerificationCodeButton"
+                                MinWidth="24"
+                                MinHeight="22"
+                                Padding="4,1"
+                                VerticalAlignment="Center"
+                                x:Load="{x:Bind HasVerificationCode, Mode=OneWay}"
+                                AutomationProperties.Name="{x:Bind domain:Translator.Intelligence_ActionCopyCode, Mode=OneTime}"
+                                Click="CopyVerificationCode_Click"
+                                Style="{StaticResource SubtleButtonStyle}"
+                                ToolTipService.ToolTip="{x:Bind domain:Translator.Intelligence_ActionCopyCode, Mode=OneTime}">
+                                <coreControls:WinoFontIcon
+                                    FontFamily="{ThemeResource WinoIconFontFamily}"
+                                    FontSize="14"
+                                    Icon="Copy" />
+                            </Button>
                             <ContentPresenter
                                 x:Name="AttachmentSymbolPresenter"
                                 VerticalAlignment="Center"

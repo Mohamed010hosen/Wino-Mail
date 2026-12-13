@@ -241,7 +241,7 @@ public sealed class SyncCoordinator : ISyncCoordinator,
         _messenger.Register<ImapIdleStateChanged>(this);
         _messenger.Register<ExchangeNotificationStateChanged>(this);
 
-        if (HasChoice)
+        if (HasChoice || _capabilities.MailOnly)
         {
             try
             {
@@ -357,7 +357,7 @@ public sealed class SyncCoordinator : ISyncCoordinator,
             _socket.Changed -= SocketChanged;
         _messenger.UnregisterAll(this);
 
-        if (HasChoice)
+        if (HasChoice || _capabilities.MailOnly)
         {
             try { NetworkChange.NetworkAvailabilityChanged -= NetworkAvailabilityChanged; }
             catch (Exception ex) { _logger.Debug(ex, "Network availability events could not be unsubscribed."); }
@@ -672,6 +672,19 @@ public sealed class SyncCoordinator : ISyncCoordinator,
         }
 
         RequestRelayRetry(RelayRetryTrigger.NetworkRestored);
+
+        // Personal build: reuse the existing debounced event, including when relay sync is disabled.
+        if (!_capabilities.MailOnly)
+            return;
+
+        foreach (var imap in EnumerateSynchronizers().OfType<IImapSynchronizer>())
+        {
+            try { imap.OnNetworkRestored(); }
+            catch (Exception ex) { _logger.Warning(ex, "Could not wake the IMAP listener after network recovery."); }
+        }
+
+        try { CatchUpRequested?.Invoke(this, SyncCatchUpReason.Recovered); }
+        catch (Exception ex) { _logger.Warning(ex, "Could not request an Inbox refresh after network recovery."); }
     }
 
     private async Task ReconnectSocketAsync(IRelaySocketCoordinator socket)

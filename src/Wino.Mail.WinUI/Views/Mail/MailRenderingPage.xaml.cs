@@ -1012,7 +1012,11 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
     }
 
     private async void IntelligenceHeader_CopyCodeRequested(object? sender, EventArgs e)
-        => await _intelligence.CopyVerificationCodeAsync();
+    {
+        // Personal build: the reader and row button copy and mark only the displayed message.
+        if (_currentMailItem is { } item && WinoApplication.Current is App app)
+            await app.CopyMailCodeAsync(item.UniqueId, _intelligence.VerificationCode);
+    }
 
     private async void IntelligenceHeader_FeatureRequested(object? sender, WinoIntelligenceRequestEventArgs e)
     {
