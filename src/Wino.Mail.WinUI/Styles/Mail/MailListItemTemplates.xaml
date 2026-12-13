@@ -278,6 +278,8 @@
                             x:Load="{x:Bind HasVerificationCode, Mode=OneWay}"
                             AutomationProperties.Name="{x:Bind domain:Translator.Intelligence_ActionCopyCode, Mode=OneTime}"
                             Click="CopyVerificationCode_Click"
+                            Loaded="CopyVerificationCode_Loaded"
+                            Unloaded="CopyVerificationCode_Unloaded"
                             Style="{StaticResource SubtleButtonStyle}"
                             ToolTipService.ToolTip="{x:Bind domain:Translator.Intelligence_ActionCopyCode, Mode=OneTime}">
                             <coreControls:WinoFontIcon
@@ -510,6 +512,8 @@
                             x:Load="{x:Bind HasVerificationCode, Mode=OneWay}"
                             AutomationProperties.Name="{x:Bind domain:Translator.Intelligence_ActionCopyCode, Mode=OneTime}"
                             Click="CopyVerificationCode_Click"
+                            Loaded="CopyVerificationCode_Loaded"
+                            Unloaded="CopyVerificationCode_Unloaded"
                             Style="{StaticResource SubtleButtonStyle}"
                             ToolTipService.ToolTip="{x:Bind domain:Translator.Intelligence_ActionCopyCode, Mode=OneTime}">
                             <coreControls:WinoFontIcon
@@ -768,6 +772,8 @@
                                 x:Load="{x:Bind HasVerificationCode, Mode=OneWay}"
                                 AutomationProperties.Name="{x:Bind domain:Translator.Intelligence_ActionCopyCode, Mode=OneTime}"
                                 Click="CopyVerificationCode_Click"
+                                Loaded="CopyVerificationCode_Loaded"
+                                Unloaded="CopyVerificationCode_Unloaded"
                                 Style="{StaticResource SubtleButtonStyle}"
                                 ToolTipService.ToolTip="{x:Bind domain:Translator.Intelligence_ActionCopyCode, Mode=OneTime}">
                                 <coreControls:WinoFontIcon

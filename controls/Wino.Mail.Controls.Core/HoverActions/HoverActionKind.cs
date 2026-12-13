@@ -8,4 +8,5 @@ public enum HoverActionKind
     ToggleFlag,
     ToggleRead,
     MoveToJunk,
+    CopyCode,
 }

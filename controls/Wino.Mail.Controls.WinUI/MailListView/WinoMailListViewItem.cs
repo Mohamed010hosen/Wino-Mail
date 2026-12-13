@@ -48,6 +48,8 @@ public sealed partial class WinoMailListViewItem : ListViewItem
     private bool _isContextMenuOpen;
     private bool _areHoverActionsShown;
 
+    public HoverActionsControl? HoverStrip => _hoverActionsPresenter as HoverActionsControl;
+
     internal WinoMailListView? OwnerList { get; set; }
 
     [GeneratedDependencyProperty]
@@ -281,6 +283,7 @@ public sealed partial class WinoMailListViewItem : ListViewItem
         {
             _hoverActionsHost.IsHitTestVisible = false;
             _hoverActionsHost.Visibility = Visibility.Collapsed;
+            HoverStrip?.SetStripVisible(false);
         }
     }
 
@@ -367,6 +370,7 @@ public sealed partial class WinoMailListViewItem : ListViewItem
         if (shouldShow)
         {
             _hoverActionsHost.Visibility = Visibility.Visible;
+            HoverStrip?.SetStripVisible(true);
         }
 
         if (animation == HoverActionAnimation.NoAnimation)
@@ -376,6 +380,7 @@ public sealed partial class WinoMailListViewItem : ListViewItem
             if (!shouldShow)
             {
                 _hoverActionsHost.Visibility = Visibility.Collapsed;
+                HoverStrip?.SetStripVisible(false);
             }
 
             return;
@@ -491,6 +496,7 @@ public sealed partial class WinoMailListViewItem : ListViewItem
             }
 
             _hoverActionsHost.Visibility = Visibility.Collapsed;
+            HoverStrip?.SetStripVisible(false);
         };
     }
 
