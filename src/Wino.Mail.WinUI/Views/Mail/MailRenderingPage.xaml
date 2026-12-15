@@ -1219,46 +1219,71 @@
                     FontSize="12" />
             </intelligenceControls:WinoIntelligenceHeader.HeaderActions>
             <intelligenceControls:WinoIntelligenceHeader.BodyContent>
-                <StackPanel Spacing="8">
-                    <TextBlock
-                        x:Name="AiDetailsStatusText"
-                        IsTextSelectionEnabled="True"
-                        TextWrapping="WrapWholeWords"
-                        Visibility="Collapsed" />
-                    <StackPanel
-                        x:Name="AiDetailsCodesSection"
-                        Spacing="4"
-                        Visibility="Collapsed">
+                <ScrollViewer MaxHeight="200" HorizontalScrollMode="Disabled">
+                    <StackPanel Spacing="8">
                         <TextBlock
-                            FontWeight="SemiBold"
-                            Text="{x:Bind domain:Translator.AiDetails_Codes, Mode=OneTime}" />
-                        <StackPanel x:Name="AiDetailsCodesItems" Spacing="4" />
-                    </StackPanel>
-                    <StackPanel
-                        x:Name="AiDetailsDatesSection"
-                        Spacing="4"
-                        Visibility="Collapsed">
-                        <TextBlock
-                            FontWeight="SemiBold"
-                            Text="{x:Bind domain:Translator.AiDetails_Dates, Mode=OneTime}" />
-                        <TextBlock
-                            x:Name="AiDetailsDatesText"
+                            x:Name="AiDetailsStatusText"
                             IsTextSelectionEnabled="True"
-                            TextWrapping="WrapWholeWords" />
+                            TextWrapping="WrapWholeWords"
+                            Visibility="Collapsed" />
+                        <StackPanel
+                            x:Name="AiDetailsCodesSection"
+                            Spacing="4"
+                            Visibility="Collapsed">
+                            <TextBlock
+                                FontWeight="SemiBold"
+                                Text="{x:Bind domain:Translator.AiDetails_Codes, Mode=OneTime}" />
+                            <ItemsControl x:Name="AiDetailsCodesItems">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="x:String">
+                                        <Grid Margin="0,2" ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock
+                                                VerticalAlignment="Center"
+                                                IsTextSelectionEnabled="True"
+                                                Text="{x:Bind}"
+                                                TextWrapping="WrapWholeWords" />
+                                            <Button
+                                                Grid.Column="1"
+                                                Padding="8,2"
+                                                AutomationProperties.AutomationId="MailAiDetailsCopyCode"
+                                                Click="AiDetailsCopyCode_Click"
+                                                Content="{x:Bind domain:Translator.Intelligence_ActionCopyCode, Mode=OneTime}"
+                                                FontSize="12" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                        <StackPanel
+                            x:Name="AiDetailsDatesSection"
+                            Spacing="4"
+                            Visibility="Collapsed">
+                            <TextBlock
+                                FontWeight="SemiBold"
+                                Text="{x:Bind domain:Translator.AiDetails_Dates, Mode=OneTime}" />
+                            <TextBlock
+                                x:Name="AiDetailsDatesText"
+                                IsTextSelectionEnabled="True"
+                                TextWrapping="WrapWholeWords" />
+                        </StackPanel>
+                        <StackPanel
+                            x:Name="AiDetailsNamesSection"
+                            Spacing="4"
+                            Visibility="Collapsed">
+                            <TextBlock
+                                FontWeight="SemiBold"
+                                Text="{x:Bind domain:Translator.AiDetails_Names, Mode=OneTime}" />
+                            <TextBlock
+                                x:Name="AiDetailsNamesText"
+                                IsTextSelectionEnabled="True"
+                                TextWrapping="WrapWholeWords" />
+                        </StackPanel>
                     </StackPanel>
-                    <StackPanel
-                        x:Name="AiDetailsNamesSection"
-                        Spacing="4"
-                        Visibility="Collapsed">
-                        <TextBlock
-                            FontWeight="SemiBold"
-                            Text="{x:Bind domain:Translator.AiDetails_Names, Mode=OneTime}" />
-                        <TextBlock
-                            x:Name="AiDetailsNamesText"
-                            IsTextSelectionEnabled="True"
-                            TextWrapping="WrapWholeWords" />
-                    </StackPanel>
-                </StackPanel>
+                </ScrollViewer>
             </intelligenceControls:WinoIntelligenceHeader.BodyContent>
         </intelligenceControls:WinoIntelligenceHeader>
 

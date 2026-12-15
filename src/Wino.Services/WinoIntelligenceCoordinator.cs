@@ -294,9 +294,12 @@ public sealed partial class WinoIntelligenceCoordinator : IWinoIntelligenceCoord
             if (string.IsNullOrWhiteSpace(bodyText))
                 throw new InvalidOperationException(ApiErrorCodes.AiHtmlEmpty);
             if (bodyText.Length > MailAiDetailsExtractor.MaximumBodyCharacters)
-                bodyText = bodyText[..MailAiDetailsExtractor.MaximumBodyCharacters];
+            {
+                var end = MailAiDetailsExtractor.MaximumBodyCharacters;
+                bodyText = bodyText[..(char.IsHighSurrogate(bodyText[end - 1]) ? end - 1 : end)];
+            }
 
-            var sourceText = $"Subject: {context.Subject}\nFrom: {context.Sender}\n\n{bodyText}";
+            var sourceText = $"{context.Subject}\n{context.Sender}\n\n{bodyText}";
             var reply = await _customAi.CompleteJsonAsync(
                 MailAiDetailsExtractor.SystemPrompt,
                 MailAiDetailsExtractor.CreateUserPrompt(sourceText),

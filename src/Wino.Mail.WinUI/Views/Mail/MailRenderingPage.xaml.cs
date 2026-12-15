@@ -1083,46 +1083,18 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
         await _intelligence.RequestAiDetailsAsync();
     }
 
+    [DynamicWindowsRuntimeCast(typeof(Button))]
     private async void AiDetailsCopyCode_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: string code } && _currentMailItem is { } item && WinoApplication.Current is App app)
+        if (sender is Button { DataContext: string code } && _currentMailItem is { } item &&
+            _intelligence.AiDetailCodes.Contains(code) && WinoApplication.Current is App app)
             await app.CopyMailCodeAsync(item.UniqueId, code);
     }
 
     private void RenderAiDetails()
     {
         var codes = _intelligence.AiDetailCodes;
-        AiDetailsCodesItems.Children.Clear();
-        foreach (var code in codes)
-        {
-            var row = new Grid { ColumnSpacing = 8 };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var codeText = new TextBlock
-            {
-                Text = code,
-                IsTextSelectionEnabled = true,
-                TextWrapping = TextWrapping.WrapWholeWords,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            var copyButton = new Button
-            {
-                Content = Translator.Intelligence_ActionCopyCode,
-                Tag = code,
-                Padding = new Thickness(8, 2, 8, 2),
-                CornerRadius = new CornerRadius(4),
-                FontSize = 12
-            };
-            AutomationProperties.SetAutomationId(copyButton, "MailAiDetailsCopyCode");
-            copyButton.Click += AiDetailsCopyCode_Click;
-            Grid.SetColumn(copyButton, 1);
-
-            row.Children.Add(codeText);
-            row.Children.Add(copyButton);
-            AiDetailsCodesItems.Children.Add(row);
-        }
-
+        AiDetailsCodesItems.ItemsSource = codes;
         AiDetailsCodesSection.Visibility = codes.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         AiDetailsDatesText.Text = string.Join("\n", _intelligence.AiDetailDates.Select(static date => "• " + date));
         AiDetailsDatesSection.Visibility = _intelligence.AiDetailDates.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
