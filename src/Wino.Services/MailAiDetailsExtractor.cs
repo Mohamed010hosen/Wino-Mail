@@ -103,7 +103,9 @@ internal static class MailAiDetailsExtractor
             var displayValue = rawValue;
             if (isCode)
             {
-                if (!value.Any(char.IsAsciiDigit))
+                if (!value.Any(char.IsAsciiDigit) || !ContainsWholeCode(normalizedSource, value) ||
+                    DateOnly.TryParseExact(value, ["yyyy-MM-dd", "dd-MM-yyyy", "MM-dd-yyyy"],
+                        System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _))
                     continue;
 
                 // Accept only the original token. Never copy extra punctuation or change the case of an ID.
@@ -125,6 +127,22 @@ internal static class MailAiDetailsExtractor
         }
 
         return results;
+    }
+
+    // A provider may quote only the middle of a longer ID, even in its evidence.
+    private static bool ContainsWholeCode(string source, string value)
+    {
+        static bool IsPart(char c) => char.IsAsciiLetterOrDigit(c) || c is '-' or '_';
+        for (var index = source.IndexOf(value, StringComparison.Ordinal);
+             index >= 0;
+             index = source.IndexOf(value, index + 1, StringComparison.Ordinal))
+        {
+            var end = index + value.Length;
+            if ((index == 0 || !IsPart(source[index - 1])) && (end == source.Length || !IsPart(source[end])))
+                return true;
+        }
+
+        return false;
     }
 
     private static bool IsYear(string value)
