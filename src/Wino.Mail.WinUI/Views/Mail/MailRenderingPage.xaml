@@ -213,6 +213,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
         <!--
@@ -227,6 +228,7 @@
         -->
 
         <Border
+            x:Name="ReaderHeaderCard"
             Background="{ThemeResource ReadingPaneBackgroundColorBrush}"
             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
             BorderThickness="1"
@@ -1196,8 +1198,97 @@
             UnprocessedSubtitleText="{x:Bind domain:Translator.WinoIntelligence_NotProcessed, Mode=OneTime}"
             Visibility="Collapsed" />
 
-        <Border
+        <intelligenceControls:WinoIntelligenceHeader
+            x:Name="AiDetailsHeader"
             Grid.Row="3"
+            Margin="0,6,0,0"
+            AutomationProperties.AutomationId="MailRenderingAiDetailsHeader"
+            CollapsedText="{x:Bind domain:Translator.WinoIntelligence_Collapsed, Mode=OneTime}"
+            ExpandedText="{x:Bind domain:Translator.WinoIntelligence_Expanded, Mode=OneTime}"
+            HeaderTitle="{x:Bind domain:Translator.AiDetails_Title, Mode=OneTime}"
+            SubtitleText="{x:Bind domain:Translator.AiDetails_Subtitle, Mode=OneTime}"
+            Visibility="Collapsed">
+            <intelligenceControls:WinoIntelligenceHeader.HeaderActions>
+                <Button
+                    x:Name="AiDetailsAnalyzeButton"
+                    Padding="8,2"
+                    AutomationProperties.AutomationId="MailAiDetailsAnalyzeButton"
+                    Click="AiDetailsAnalyze_Click"
+                    Content="{x:Bind domain:Translator.AiDetails_Analyze, Mode=OneTime}"
+                    CornerRadius="4"
+                    FontSize="12" />
+            </intelligenceControls:WinoIntelligenceHeader.HeaderActions>
+            <intelligenceControls:WinoIntelligenceHeader.BodyContent>
+                <ScrollViewer MaxHeight="200" HorizontalScrollMode="Disabled">
+                    <StackPanel Spacing="8">
+                        <TextBlock
+                            x:Name="AiDetailsStatusText"
+                            IsTextSelectionEnabled="True"
+                            TextWrapping="WrapWholeWords"
+                            Visibility="Collapsed" />
+                        <StackPanel
+                            x:Name="AiDetailsCodesSection"
+                            Spacing="4"
+                            Visibility="Collapsed">
+                            <TextBlock
+                                FontWeight="SemiBold"
+                                Text="{x:Bind domain:Translator.AiDetails_Codes, Mode=OneTime}" />
+                            <ItemsControl x:Name="AiDetailsCodesItems">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="x:String">
+                                        <Grid Margin="0,2" ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock
+                                                VerticalAlignment="Center"
+                                                IsTextSelectionEnabled="True"
+                                                Text="{x:Bind}"
+                                                TextWrapping="WrapWholeWords" />
+                                            <Button
+                                                Grid.Column="1"
+                                                Padding="8,2"
+                                                AutomationProperties.AutomationId="MailAiDetailsCopyCode"
+                                                Click="AiDetailsCopyCode_Click"
+                                                Content="{x:Bind domain:Translator.Intelligence_ActionCopyCode, Mode=OneTime}"
+                                                FontSize="12" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                        <StackPanel
+                            x:Name="AiDetailsDatesSection"
+                            Spacing="4"
+                            Visibility="Collapsed">
+                            <TextBlock
+                                FontWeight="SemiBold"
+                                Text="{x:Bind domain:Translator.AiDetails_Dates, Mode=OneTime}" />
+                            <TextBlock
+                                x:Name="AiDetailsDatesText"
+                                IsTextSelectionEnabled="True"
+                                TextWrapping="WrapWholeWords" />
+                        </StackPanel>
+                        <StackPanel
+                            x:Name="AiDetailsNamesSection"
+                            Spacing="4"
+                            Visibility="Collapsed">
+                            <TextBlock
+                                FontWeight="SemiBold"
+                                Text="{x:Bind domain:Translator.AiDetails_Names, Mode=OneTime}" />
+                            <TextBlock
+                                x:Name="AiDetailsNamesText"
+                                IsTextSelectionEnabled="True"
+                                TextWrapping="WrapWholeWords" />
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </intelligenceControls:WinoIntelligenceHeader.BodyContent>
+        </intelligenceControls:WinoIntelligenceHeader>
+
+        <Border
+            Grid.Row="4"
             Margin="0,6,0,0"
             Background="{ThemeResource ReadingPaneBackgroundColorBrush}"
             CornerRadius="{StaticResource ReaderCardCornerRadius}">

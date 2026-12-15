@@ -48,9 +48,11 @@ public sealed partial class EngineMailEditorSession
             // The saved choice may name a language the system cannot check here: a preference from before the list came
             // from the system, or one made on another device.
             case EditorCommandKind.SetSpellCheckLanguage:
-                _spellCheckLanguage = EngineSpellCheckLanguages.Resolve(
+                var languages = EngineSpellCheckLanguages.ResolveAll(
                     command.Value as string,
                     EngineSpellCheckLanguages.GetInstalledCodes(_engineHost));
+                _spellCheckLanguage = languages.Length > 0 ? languages[0] : null;
+                _additionalSpellCheckLanguages = languages.Length > 1 ? languages[1..] : [];
                 ApplySpelling();
                 return true;
             case EditorCommandKind.ToggleAutoCorrect:
@@ -86,6 +88,10 @@ public sealed partial class EngineMailEditorSession
             case EditorCommandKind.SetAlignment:
                 var alignment = command.Value is EditorTextAlignment value ? value : EditorTextAlignment.Left;
                 return _view.Execute(EditCommandKind.SetAlignment, new AlignmentArgs(EngineEditorMapping.ToEngineAlignment(alignment)));
+
+            case EditorCommandKind.SetTextDirection:
+                var direction = command.Value is EditorTextDirection directionValue ? directionValue : EditorTextDirection.LeftToRight;
+                return _view.Execute(EditCommandKind.SetDirection, new DirectionArgs(EngineEditorMapping.ToEngineDirection(direction)));
 
             case EditorCommandKind.SetFontFamily when command.Value is string { Length: > 0 } fontFamily:
                 _pickedFontFamily = fontFamily;

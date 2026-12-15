@@ -1536,7 +1536,7 @@ IImapChangeProcessor imapChangeProcessor,
                     var resolvedRole = scope == MailFolderScope.Personal && !isContainer
                         ? knownFolderMap.GetValueOrDefault(remoteFolder.FullName, restoredRoleMap.GetValueOrDefault(remoteFolder.FullName, SpecialFolderType.Other))
                         : SpecialFolderType.Other;
-                    ApplyFolderRole(localFolder, resolvedRole);
+                    ApplyFolderRoleForAccount(localFolder, resolvedRole);
 
                     // Someone shared the folder for it to be read, so it synchronizes from the start. Only new rows
                     // take this; a shared folder that exists already keeps its sync choice.
@@ -1588,7 +1588,7 @@ IImapChangeProcessor imapChangeProcessor,
                         {
                             _logger.Information("IMAP folder {Folder} is outside the personal namespace and loses the role {Role}.",
                                 remoteFolder.FullName, existingLocalFolder.SpecialFolderType);
-                            ApplyFolderRole(existingLocalFolder, SpecialFolderType.Other);
+                            ApplyFolderRoleForAccount(existingLocalFolder, SpecialFolderType.Other);
                             needsUpdate = true;
                         }
                     }
@@ -1596,7 +1596,7 @@ IImapChangeProcessor imapChangeProcessor,
                         knownFolderMap.TryGetValue(remoteFolder.FullName, out var resolvedRole) &&
                         !HasFolderRoleMetadata(existingLocalFolder, resolvedRole))
                     {
-                        ApplyFolderRole(existingLocalFolder, resolvedRole);
+                        ApplyFolderRoleForAccount(existingLocalFolder, resolvedRole);
                         needsUpdate = true;
                     }
                     else if (restoredRoleMap.TryGetValue(remoteFolder.FullName, out var restoredRole) &&
@@ -1604,7 +1604,7 @@ IImapChangeProcessor imapChangeProcessor,
                     {
                         _logger.Information("IMAP folder {Folder} takes back the role {Role} from a folder outside the personal namespace.",
                             remoteFolder.FullName, restoredRole);
-                        ApplyFolderRole(existingLocalFolder, restoredRole);
+                        ApplyFolderRoleForAccount(existingLocalFolder, restoredRole);
                         needsUpdate = true;
                     }
 
@@ -1771,6 +1771,13 @@ IImapChangeProcessor imapChangeProcessor,
         folder.IsSynchronizationEnabled = isSystemFolder;
         folder.IsSticky = isSystemFolder;
         folder.ShowUnreadCount = isSystemFolder && role != SpecialFolderType.Deleted;
+    }
+
+    private void ApplyFolderRoleForAccount(MailItemFolder folder, SpecialFolderType role)
+    {
+        ApplyFolderRole(folder, role);
+        if (folder.GetSynchronizationStateForMode(Account.GetFolderSynchronizationMode()) is bool isSynchronizationEnabled)
+            folder.IsSynchronizationEnabled = isSynchronizationEnabled;
     }
 
     private static bool HasFolderRoleMetadata(MailItemFolder folder, SpecialFolderType role)

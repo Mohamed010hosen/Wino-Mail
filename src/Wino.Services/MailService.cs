@@ -594,6 +594,19 @@ public partial class MailService : BaseDatabaseService, IMailService
                 parameters.Add(cursor.CreationDate);
                 parameters.Add(cursor.UniqueId);
             }
+            else if (options.SortingOptionType == SortingOptionType.Flagged)
+            {
+                whereClauses.Add(
+                    "(MailCopy.IsFlagged < ? OR " +
+                    "(MailCopy.IsFlagged = ? AND " +
+                    "(MailCopy.CreationDate < ? OR " +
+                    "(MailCopy.CreationDate = ? AND MailCopy.UniqueId > ?))))");
+                parameters.Add(cursor.IsFlagged);
+                parameters.Add(cursor.IsFlagged);
+                parameters.Add(cursor.CreationDate);
+                parameters.Add(cursor.CreationDate);
+                parameters.Add(cursor.UniqueId);
+            }
             else
             {
                 whereClauses.Add(
@@ -630,6 +643,8 @@ public partial class MailService : BaseDatabaseService, IMailService
             sql.Append(" ORDER BY IsPinned DESC, CreationDate DESC, UniqueId ASC");
         else if (options.SortingOptionType == SortingOptionType.Sender)
             sql.Append(" ORDER BY IsPinned DESC, COALESCE(FromName, '') ASC, CreationDate DESC, UniqueId ASC");
+        else if (options.SortingOptionType == SortingOptionType.Flagged)
+            sql.Append(" ORDER BY IsPinned DESC, IsFlagged DESC, CreationDate DESC, UniqueId ASC");
 
         // Pagination
         if (!pinnedOnly)
@@ -865,6 +880,10 @@ public partial class MailService : BaseDatabaseService, IMailService
                 SortingOptionType.Sender => query
                     .OrderByDescending(m => m.IsPinned)
                     .ThenBy(m => m.FromName)
+                    .ThenByDescending(m => m.CreationDate),
+                SortingOptionType.Flagged => query
+                    .OrderByDescending(m => m.IsPinned)
+                    .ThenByDescending(m => m.IsFlagged)
                     .ThenByDescending(m => m.CreationDate),
                 _ => query
                     .OrderByDescending(m => m.IsPinned)
@@ -1175,7 +1194,8 @@ public partial class MailService : BaseDatabaseService, IMailService
             sortingOptionType,
             mail.CreationDate,
             mail.FromName ?? string.Empty,
-            mail.UniqueId);
+            mail.UniqueId,
+            mail.IsFlagged);
 
     /// <summary>
     /// Assigns AssignedFolder, AssignedAccount, and SenderContact to each mail from pre-loaded
@@ -3085,16 +3105,20 @@ public partial class MailService : BaseDatabaseService, IMailService
             var quotedHtml = ReadQuotedHtml(referenceMessage);
 
             htmlMimeInfo += $"""
-                <div id="divRplyFwdMsg" dir="ltr">
-                  <font face="Calibri, sans-serif" style="font-size: 11pt;" color="#000000">
-                    <b>From:</b> {ParticipantsToHtml(referenceMessage.From)}<br>
-                    <b>Sent:</b> {referenceMessage.Date.ToLocalTime()}<br>
-                    <b>To:</b> {ParticipantsToHtml(referenceMessage.To)}<br>
-                    {(referenceMessage.Cc.Count > 0 ? $"<b>Cc:</b> {ParticipantsToHtml(referenceMessage.Cc)}<br>" : string.Empty)}
-                    <b>Subject:</b> {System.Net.WebUtility.HtmlEncode(referenceMessage.Subject ?? string.Empty)}
-                  </font>
+                <div id="divRplyFwdMsg">
+                  <div dir="ltr">
+                    <font face="Calibri, sans-serif" style="font-size: 11pt;" color="#000000">
+                      <b>From:</b> {ParticipantsToHtml(referenceMessage.From)}<br>
+                      <b>Sent:</b> {referenceMessage.Date.ToLocalTime()}<br>
+                      <b>To:</b> {ParticipantsToHtml(referenceMessage.To)}<br>
+                      {(referenceMessage.Cc.Count > 0 ? $"<b>Cc:</b> {ParticipantsToHtml(referenceMessage.Cc)}<br>" : string.Empty)}
+                      <b>Subject:</b> {System.Net.WebUtility.HtmlEncode(referenceMessage.Subject ?? string.Empty)}
+                    </font>
+                  </div>
                   <div>&nbsp;</div>
+                  <div dir="auto">
                   {quotedHtml}
+                  </div>
                 </div>
                 """;
 
@@ -3123,8 +3147,8 @@ public partial class MailService : BaseDatabaseService, IMailService
 
             return $"""
                 <div id="divRplyFwdMsg">
-                  <div dir="ltr">{attribution}</div>
-                  <blockquote type="cite" style="margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex">
+                  <div dir="auto">{attribution}</div>
+                  <blockquote type="cite" dir="auto" style="margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex">
                   {quotedHtml}
                   </blockquote>
                 </div>

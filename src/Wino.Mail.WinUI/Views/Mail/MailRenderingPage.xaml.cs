@@ -77,6 +77,7 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
     private string _currentRenderedHtml = string.Empty;
     private bool _isReaderViewEnabled;
     private bool _isPoppedOut;
+    private bool _areRetainedResourcesReleased;
 
     public bool SupportsPopOut => ViewModel.PlatformCapabilities.AdditionalWindows && !_isPoppedOut;
     public bool IsReaderViewEnabled
@@ -168,8 +169,39 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
     public void OnPopoutStateChanged(bool isPoppedOut)
     {
         _isPoppedOut = isPoppedOut;
-        Bindings.Update();
+
+        // A closed pop-out window hands the page back only for it to be discarded.
+        if (isPoppedOut)
+            RestoreRetainedResources();
+        else
+            ReleaseRetainedResources();
+
         RendererCommandBar.InvalidateCommands();
+    }
+
+    // The header binds the singleton preferences, whose listener would otherwise keep every
+    // discarded reader page, its ViewModel and its message alive. The header card's shadow keeps
+    // its GPU surfaces after the page is discarded unless it is detached first.
+    private void ReleaseRetainedResources()
+    {
+        Bindings.StopTracking();
+        ReaderHeaderCard.Shadow = null;
+        _areRetainedResourcesReleased = true;
+    }
+
+    private void RestoreRetainedResources()
+    {
+        Bindings.Update();
+        ReaderHeaderCard.Shadow ??= new ThemeShadow();
+        _areRetainedResourcesReleased = false;
+    }
+
+    protected override void ReleasePageResources()
+    {
+        base.ReleasePageResources();
+
+        if (!_isPoppedOut)
+            ReleaseRetainedResources();
     }
 
     private IMailPrintPresenter CreatePrintPresenter()
@@ -619,6 +651,9 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
 
         base.OnNavigatedTo(e);
 
+        if (_areRetainedResourcesReleased)
+            RestoreRetainedResources();
+
         ApplyRenderingDesignShift();
     }
 
@@ -769,7 +804,7 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
         if (sender is not FrameworkElement { DataContext: MailAttachmentViewModel attachment } target)
             return;
 
-        WinoContextFlyoutHelper.Show(target, args, (ContextFlyoutMenuEntry[])
+        List<ContextFlyoutMenuEntry> entries =
         [
             new ContextFlyoutCommandEntry
             {
@@ -788,7 +823,21 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
                 Shortcut = new ContextFlyoutShortcut("Ctrl+S", "S", Control: true),
                 AutomationId = "MailRenderingAttachmentSave"
             }
-        ], FlyoutPlacementMode.Right);
+        ];
+
+        if (ViewModel.CanSaveAttachmentAs)
+        {
+            entries.Add(new ContextFlyoutCommandEntry
+            {
+                Text = Translator.Attachment_SaveAs,
+                Icon = new ContextFlyoutIcon(WinoIconGlyphs.GetGlyph(WinoIconGlyph.Save)),
+                Command = ViewModel.SaveAttachmentAsCommand,
+                CommandParameter = attachment,
+                AutomationId = "MailRenderingAttachmentSaveAs"
+            });
+        }
+
+        WinoContextFlyoutHelper.Show(target, args, entries.ToArray(), FlyoutPlacementMode.Right);
     }
 
     protected override void RegisterRecipients()
@@ -1008,7 +1057,49 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
             case nameof(WinoIntelligenceHeaderPresenter.TranslationStatusText):
                 IntelligenceHeader.TranslationStatusText = _intelligence.TranslationStatusText;
                 break;
+            case nameof(WinoIntelligenceHeaderPresenter.IsAiDetailsAvailable):
+                AiDetailsHeader.Visibility = _intelligence.IsAiDetailsAvailable ? Visibility.Visible : Visibility.Collapsed;
+                if (!_intelligence.IsAiDetailsAvailable)
+                    AiDetailsHeader.IsExpanded = false;
+                break;
+            case nameof(WinoIntelligenceHeaderPresenter.IsAiDetailsBusy):
+                AiDetailsAnalyzeButton.IsEnabled = !_intelligence.IsAiDetailsBusy;
+                break;
+            case nameof(WinoIntelligenceHeaderPresenter.AiDetailsStatusText):
+                AiDetailsStatusText.Text = _intelligence.AiDetailsStatusText;
+                AiDetailsStatusText.Visibility = string.IsNullOrWhiteSpace(_intelligence.AiDetailsStatusText) ? Visibility.Collapsed : Visibility.Visible;
+                break;
+            case nameof(WinoIntelligenceHeaderPresenter.AiDetailCodes):
+            case nameof(WinoIntelligenceHeaderPresenter.AiDetailDates):
+            case nameof(WinoIntelligenceHeaderPresenter.AiDetailNames):
+                RenderAiDetails();
+                break;
         }
+    }
+
+    private async void AiDetailsAnalyze_Click(object sender, RoutedEventArgs e)
+    {
+        AiDetailsHeader.IsExpanded = true;
+        await _intelligence.RequestAiDetailsAsync();
+    }
+
+    [DynamicWindowsRuntimeCast(typeof(Button))]
+    private async void AiDetailsCopyCode_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: string code } && _currentMailItem is { } item &&
+            _intelligence.AiDetailCodes.Contains(code) && WinoApplication.Current is App app)
+            await app.CopyMailCodeAsync(item.UniqueId, code);
+    }
+
+    private void RenderAiDetails()
+    {
+        var codes = _intelligence.AiDetailCodes;
+        AiDetailsCodesItems.ItemsSource = codes;
+        AiDetailsCodesSection.Visibility = codes.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        AiDetailsDatesText.Text = string.Join("\n", _intelligence.AiDetailDates.Select(static date => "• " + date));
+        AiDetailsDatesSection.Visibility = _intelligence.AiDetailDates.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        AiDetailsNamesText.Text = string.Join("\n", _intelligence.AiDetailNames.Select(static name => "• " + name));
+        AiDetailsNamesSection.Visibility = _intelligence.AiDetailNames.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async void IntelligenceHeader_CopyCodeRequested(object? sender, EventArgs e)

@@ -37,3 +37,10 @@ conflict leaves `main` untouched and opens an issue instead.
 A pull request opened by the repository token does not start workflows, so its build runs from the
 Actions tab with "Run workflow" on that branch. Adding a personal access token as the `SYNC_TOKEN`
 repository secret removes that step, because the push then starts the build itself.
+
+## Sync run summary
+
+Every run of `sync-upstream.yml` writes a job summary with the new upstream commits. On a conflict
+the summary also lists the conflicting files, and `main` stays untouched. The workflow skips issue
+creation when the repository has Issues disabled, so the run summary is always the conflict report.
+The workflow never merges or pushes directly to `main`.

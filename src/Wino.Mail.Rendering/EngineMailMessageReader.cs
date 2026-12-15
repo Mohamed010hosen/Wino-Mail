@@ -92,6 +92,7 @@ public sealed partial class EngineMailMessageReader : IMailMessageReader, IMailM
     {
         Interlocked.Increment(ref _loadVersion);
         _view.Engine = null;
+        StopWatchingInsights();
         ReleaseContent();
     }
 
@@ -162,8 +163,8 @@ public sealed partial class EngineMailMessageReader : IMailMessageReader, IMailM
         var options = request.Options;
 
         Attach();
+        PrepareDateAnalysis(options);
         _presentation.Insights = ToInsightKinds(options);
-        _presentation.Languages = DateLanguages;
         _presentation.ApplyTo(_view);
         BeginTrackerReport();
         WatchInsights();
