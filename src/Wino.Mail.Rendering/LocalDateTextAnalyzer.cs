@@ -16,7 +16,8 @@ namespace Wino.Mail.Rendering;
 internal sealed partial class LocalDateTextAnalyzer : ITextAnalyzer
 {
     private const float Confidence = 0.9f;
-    private const int MaximumTextLength = 200_000;
+    private const int MaximumTextLength = 32_768;
+    private const int MaximumCandidates = 128;
 
     public ValueTask<TextAnalysis> AnalyzeAsync(TextAnalysisRequest request, CancellationToken cancellationToken = default)
     {
@@ -26,7 +27,7 @@ internal sealed partial class LocalDateTextAnalyzer : ITextAnalyzer
             return new ValueTask<TextAnalysis>(TextAnalysis.Empty);
 
         var text = request.Text;
-        var scan = text.Length <= MaximumTextLength ? text : text[..MaximumTextLength];
+        var scan = NormalizeDigits(text.Length <= MaximumTextLength ? text : text[..MaximumTextLength]);
         var context = request.Context;
         var languages = context.PreferredLanguages;
         var reference = context.ReferenceLocal;
@@ -53,7 +54,7 @@ internal sealed partial class LocalDateTextAnalyzer : ITextAnalyzer
             if (candidate.Start < lastEnd || end > scan.Length)
                 continue;
 
-            var value = scan[candidate.Start..end];
+            var value = text[candidate.Start..end];
             entities.Add(new TextEntity(candidate.Start, end, candidate.Kind, value, candidate.Normalized, Confidence, candidate.Value));
             lastEnd = end;
         }
@@ -65,14 +66,32 @@ internal sealed partial class LocalDateTextAnalyzer : ITextAnalyzer
         return new ValueTask<TextAnalysis>(analysis);
     }
 
+    // Keep offsets identical to the rendered mail, including when the user selects Arabic digits.
+    private static string NormalizeDigits(string text)
+    {
+        if (!text.AsSpan().ContainsAnyInRange('٠', '٩') && !text.AsSpan().ContainsAnyInRange('۰', '۹'))
+            return text;
+
+        return string.Create(text.Length, text, static (output, input) =>
+        {
+            for (var i = 0; i < input.Length; i++)
+            {
+                output[i] = input[i] switch
+                {
+                    >= '٠' and <= '٩' => (char)('0' + input[i] - '٠'),
+                    >= '۰' and <= '۹' => (char)('0' + input[i] - '۰'),
+                    _ => input[i]
+                };
+            }
+        });
+    }
+
     private static void CollectMonthDates(string text, IReadOnlyList<string> languages, DateTime reference, List<Candidate> results)
     {
-        var months = CreateMonthNames(languages);
-        if (months.Count == 0)
-            return;
+        var months = CreateMonthNames(languages).GetAlternateLookup<ReadOnlySpan<char>>();
 
         var index = 0;
-        while (index < text.Length)
+        while (index < text.Length && results.Count < MaximumCandidates)
         {
             if (!char.IsLetter(text[index]))
             {
@@ -85,7 +104,7 @@ internal sealed partial class LocalDateTextAnalyzer : ITextAnalyzer
                 index++;
 
             var wordEnd = index;
-            if (!months.TryGetValue(text[wordStart..wordEnd], out var month))
+            if (!months.TryGetValue(text.AsSpan(wordStart, wordEnd - wordStart), out var month))
                 continue;
 
             if (TryReadMonthFirst(text, wordStart, wordEnd, out var first))
@@ -120,7 +139,7 @@ internal sealed partial class LocalDateTextAnalyzer : ITextAnalyzer
         if (pos < text.Length && text[pos] == '.')
             pos++;
 
-        if (!SkipSpaces(text, ref pos, required: true))
+        if (!SkipSpaces(text, ref pos))
             return false;
 
         if (!TryReadDay(text, ref pos, out var day))
@@ -148,7 +167,6 @@ internal sealed partial class LocalDateTextAnalyzer : ITextAnalyzer
         while (pos > 0 && text[pos - 1] is (' ' or '\t'))
             pos--;
 
-        var dayEnd = pos;
         if (pos >= 2 && IsOrdinal(text.AsSpan(pos - 2, 2)))
             pos -= 2;
 
@@ -212,13 +230,13 @@ internal sealed partial class LocalDateTextAnalyzer : ITextAnalyzer
         end = pos;
         year = null;
         var start = pos;
-        var skipped = SkipSpaces(text, ref pos, required: false);
+        var skipped = SkipSpaces(text, ref pos);
 
-        if (pos < text.Length && text[pos] == ',')
+        if (pos < text.Length && text[pos] is ',' or '،')
         {
             skipped = true;
             pos++;
-            SkipSpaces(text, ref pos, required: false);
+            SkipSpaces(text, ref pos);
         }
 
         if (!skipped || pos + 4 > text.Length)
@@ -241,13 +259,13 @@ internal sealed partial class LocalDateTextAnalyzer : ITextAnalyzer
         return end > start;
     }
 
-    private static bool SkipSpaces(string text, ref int pos, bool required)
+    private static bool SkipSpaces(string text, ref int pos)
     {
         var start = pos;
         while (pos < text.Length && text[pos] is ' ' or '\t')
             pos++;
 
-        return !required || pos > start;
+        return pos > start;
     }
 
     private static bool HasBoundaryBefore(string text, int index) => index == 0 || !char.IsLetterOrDigit(text[index - 1]);
@@ -300,12 +318,13 @@ internal sealed partial class LocalDateTextAnalyzer : ITextAnalyzer
             }
 
             var format = culture.DateTimeFormat;
-            for (var month = 1; month <= 12; month++)
+            if (format.Calendar is not GregorianCalendar)
+                continue;
+
+            foreach (var labels in new[] { format.MonthNames, format.AbbreviatedMonthNames, format.MonthGenitiveNames, format.AbbreviatedMonthGenitiveNames })
             {
-                AddMonthName(names, format.MonthNames[month - 1], month);
-                AddMonthName(names, format.AbbreviatedMonthNames[month - 1], month);
-                AddMonthName(names, format.MonthGenitiveNames[month - 1], month);
-                AddMonthName(names, format.AbbreviatedMonthGenitiveNames[month - 1], month);
+                for (var month = 1; month <= 12; month++)
+                    AddMonthName(names, labels[month - 1], month);
             }
         }
 
@@ -326,6 +345,9 @@ internal sealed partial class LocalDateTextAnalyzer : ITextAnalyzer
     {
         foreach (Match match in IsoDate().Matches(text))
         {
+            if (results.Count >= MaximumCandidates)
+                return;
+
             if (!HasNumberDateBoundaryBefore(text, match.Index) || !IsIsoDateBoundaryAfter(text, match.Index + match.Length))
                 continue;
 
@@ -347,8 +369,12 @@ internal sealed partial class LocalDateTextAnalyzer : ITextAnalyzer
                 date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)));
         }
 
+        var orders = GetDateOrders(languages);
         foreach (Match match in NumericDate().Matches(text))
         {
+            if (results.Count >= MaximumCandidates)
+                return;
+
             if (!HasNumberDateBoundaryBefore(text, match.Index) || !HasNumberDateBoundaryAfter(text, match.Index + match.Length))
                 continue;
 
@@ -359,7 +385,7 @@ internal sealed partial class LocalDateTextAnalyzer : ITextAnalyzer
                 continue;
             }
 
-            foreach (var monthFirst in GetDateOrders(languages))
+            foreach (var monthFirst in orders)
             {
                 var month = monthFirst ? first : second;
                 var day = monthFirst ? second : first;
@@ -382,6 +408,9 @@ internal sealed partial class LocalDateTextAnalyzer : ITextAnalyzer
     {
         foreach (Match match in ColonTime().Matches(text))
         {
+            if (results.Count >= MaximumCandidates)
+                return;
+
             if (!HasTimeStartBoundary(text, match.Index))
                 continue;
 
@@ -400,7 +429,7 @@ internal sealed partial class LocalDateTextAnalyzer : ITextAnalyzer
                 if (hour is < 1 or > 12)
                     continue;
 
-                var isPm = match.Groups["ap"].Value.Equals("p", StringComparison.OrdinalIgnoreCase);
+                var isPm = match.Groups["ap"].Value is "p" or "P" or "م";
                 if (isPm && hour < 12)
                     hour += 12;
                 else if (!isPm && hour == 12)
@@ -419,10 +448,13 @@ internal sealed partial class LocalDateTextAnalyzer : ITextAnalyzer
 
         foreach (Match match in HourAmPm().Matches(text))
         {
+            if (results.Count >= MaximumCandidates)
+                return;
+
             if (!TryReadNumber(match.Groups["h"].ValueSpan, out var hour) || hour is < 1 or > 12)
                 continue;
 
-            var isPm = match.Groups["ap"].Value.Equals("p", StringComparison.OrdinalIgnoreCase);
+            var isPm = match.Groups["ap"].Value is "p" or "P" or "م";
             if (isPm && hour < 12)
                 hour += 12;
             else if (!isPm && hour == 12)
@@ -521,10 +553,10 @@ internal sealed partial class LocalDateTextAnalyzer : ITextAnalyzer
     [GeneratedRegex(@"(?<![0-9\p{L}])(?<a>[0-9]{1,2})(?<sep>[/.-])(?<b>[0-9]{1,2})\k<sep>(?<y>[0-9]{4})(?![0-9])", RegexOptions.CultureInvariant)]
     private static partial Regex NumericDate();
 
-    [GeneratedRegex(@"(?<![0-9:])(?<h>[0-9]{1,2}):(?<m>[0-5][0-9])(?::(?<s>[0-5][0-9]))?(?:[ \t]*(?<ap>[ap])\.?[ \t]*m\.?)?(?:[zZ])?(?![\p{L}\p{N}:])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?<![0-9:])(?<h>[0-9]{1,2}):(?<m>[0-5][0-9])(?::(?<s>[0-5][0-9]))?(?:[ \t]*(?:(?<ap>[ap])\.?[ \t]*m\.?|(?<ap>[صم])))?(?:[zZ])?(?![\p{L}\p{N}:])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ColonTime();
 
-    [GeneratedRegex(@"(?<![\p{L}\p{N}])(?<h>1[0-2]|0?[1-9])[ \t]*(?<ap>[ap])\.?[ \t]*m\.?(?![\p{L}\p{N}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?<![\p{L}\p{N}])(?<h>1[0-2]|0?[1-9])[ \t]*(?:(?<ap>[ap])\.?[ \t]*m\.?|(?<ap>[صم]))(?![\p{L}\p{N}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex HourAmPm();
 
     private readonly record struct DateText(int Start, int End, int Day, int? Year);

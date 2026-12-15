@@ -31,8 +31,7 @@ public sealed partial class EngineMailMessageReader
     public event EventHandler<MailReaderInsights>? InsightsChanged;
 
     /// <summary>
-    /// The device's regional format, then English: dates are written the way the user's region writes them, and English
-    /// covers mail from services that only write English.
+    /// Prefer the device's regional order and recognize both English and Arabic mail.
     /// </summary>
     private static IReadOnlyList<string> DateLanguages { get; } = CreateDateLanguages();
 
@@ -40,9 +39,10 @@ public sealed partial class EngineMailMessageReader
     {
         var regional = DisplayCulture.Regional.Name;
 
-        return string.IsNullOrEmpty(regional) || string.Equals(regional, FallbackDateLanguage, StringComparison.OrdinalIgnoreCase)
-            ? [FallbackDateLanguage]
-            : [regional, FallbackDateLanguage];
+        return new[] { regional, FallbackDateLanguage, "ar-EG" }
+            .Where(static name => !string.IsNullOrEmpty(name))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
     }
 
     private InsightKinds ToInsightKinds(MailRenderingOptions? options)
