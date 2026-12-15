@@ -1057,7 +1057,77 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
             case nameof(WinoIntelligenceHeaderPresenter.TranslationStatusText):
                 IntelligenceHeader.TranslationStatusText = _intelligence.TranslationStatusText;
                 break;
+            case nameof(WinoIntelligenceHeaderPresenter.IsAiDetailsAvailable):
+                AiDetailsHeader.Visibility = _intelligence.IsAiDetailsAvailable ? Visibility.Visible : Visibility.Collapsed;
+                if (!_intelligence.IsAiDetailsAvailable)
+                    AiDetailsHeader.IsExpanded = false;
+                break;
+            case nameof(WinoIntelligenceHeaderPresenter.IsAiDetailsBusy):
+                AiDetailsAnalyzeButton.IsEnabled = !_intelligence.IsAiDetailsBusy;
+                break;
+            case nameof(WinoIntelligenceHeaderPresenter.AiDetailsStatusText):
+                AiDetailsStatusText.Text = _intelligence.AiDetailsStatusText;
+                AiDetailsStatusText.Visibility = string.IsNullOrWhiteSpace(_intelligence.AiDetailsStatusText) ? Visibility.Collapsed : Visibility.Visible;
+                break;
+            case nameof(WinoIntelligenceHeaderPresenter.AiDetailCodes):
+            case nameof(WinoIntelligenceHeaderPresenter.AiDetailDates):
+            case nameof(WinoIntelligenceHeaderPresenter.AiDetailNames):
+                RenderAiDetails();
+                break;
         }
+    }
+
+    private async void AiDetailsAnalyze_Click(object sender, RoutedEventArgs e)
+    {
+        AiDetailsHeader.IsExpanded = true;
+        await _intelligence.RequestAiDetailsAsync();
+    }
+
+    private async void AiDetailsCopyCode_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string code } && _currentMailItem is { } item && WinoApplication.Current is App app)
+            await app.CopyMailCodeAsync(item.UniqueId, code);
+    }
+
+    private void RenderAiDetails()
+    {
+        var codes = _intelligence.AiDetailCodes;
+        AiDetailsCodesItems.Children.Clear();
+        foreach (var code in codes)
+        {
+            var row = new Grid { ColumnSpacing = 8 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var codeText = new TextBlock
+            {
+                Text = code,
+                IsTextSelectionEnabled = true,
+                TextWrapping = TextWrapping.WrapWholeWords,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var copyButton = new Button
+            {
+                Content = Translator.Intelligence_ActionCopyCode,
+                Tag = code,
+                Padding = new Thickness(8, 2, 8, 2),
+                CornerRadius = new CornerRadius(4),
+                FontSize = 12
+            };
+            AutomationProperties.SetAutomationId(copyButton, "MailAiDetailsCopyCode");
+            copyButton.Click += AiDetailsCopyCode_Click;
+            Grid.SetColumn(copyButton, 1);
+
+            row.Children.Add(codeText);
+            row.Children.Add(copyButton);
+            AiDetailsCodesItems.Children.Add(row);
+        }
+
+        AiDetailsCodesSection.Visibility = codes.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        AiDetailsDatesText.Text = string.Join("\n", _intelligence.AiDetailDates.Select(static date => "• " + date));
+        AiDetailsDatesSection.Visibility = _intelligence.AiDetailDates.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        AiDetailsNamesText.Text = string.Join("\n", _intelligence.AiDetailNames.Select(static name => "• " + name));
+        AiDetailsNamesSection.Visibility = _intelligence.AiDetailNames.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async void IntelligenceHeader_CopyCodeRequested(object? sender, EventArgs e)

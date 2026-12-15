@@ -46,6 +46,8 @@ public sealed partial class WinoIntelligenceCoordinator : IWinoIntelligenceCoord
     private readonly ICustomAiService? _customAi;
     private readonly ConcurrentDictionary<Guid, PendingRequest> _requests = new();
 
+    public bool IsCustomAiConfigured => IsCustomAiActive;
+
     public WinoIntelligenceCoordinator(
         IWinoAccountProfileService profileService,
         IWinoAccountApiClient apiClient,
@@ -269,6 +271,37 @@ public sealed partial class WinoIntelligenceCoordinator : IWinoIntelligenceCoord
                 JsonSerializer.Serialize(translated, WinoIntelligenceJsonContext.Default.MailTranslationResult),
                 token).ConfigureAwait(false);
             return translated;
+        }, cancellationToken);
+
+    public Task<WinoIntelligenceOperationResult<MailAiDetails>> FindDetailsAsync(
+        WinoIntelligenceContext context,
+        Guid requestId,
+        CancellationToken cancellationToken = default)
+        => RunAsync(context, requestId, async token =>
+        {
+            if (!IsCustomAiActive || _customAi is null)
+                throw new InvalidOperationException("Choose an AI provider in Settings > Wino Intelligence.");
+
+            var projection = context.InferenceProjection;
+            if (projection is null && MailContentProjectorExtensions.CanProjectRenderedHtml(context.Html))
+                projection = _contentProjector.Project(context.Html, MailContentProjectionProfile.Inference).Projection;
+
+            var bodyText = projection is null
+                ? string.Empty
+                : string.Join("\n\n", CreateSummarySegments(projection.Segments).Select(static segment => segment.Text));
+            if (string.IsNullOrWhiteSpace(bodyText))
+                bodyText = context.ReaderText?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(bodyText))
+                throw new InvalidOperationException(ApiErrorCodes.AiHtmlEmpty);
+            if (bodyText.Length > MailAiDetailsExtractor.MaximumBodyCharacters)
+                bodyText = bodyText[..MailAiDetailsExtractor.MaximumBodyCharacters];
+
+            var sourceText = $"Subject: {context.Subject}\nFrom: {context.Sender}\n\n{bodyText}";
+            var reply = await _customAi.CompleteJsonAsync(
+                MailAiDetailsExtractor.SystemPrompt,
+                MailAiDetailsExtractor.CreateUserPrompt(sourceText),
+                token).ConfigureAwait(false);
+            return MailAiDetailsExtractor.ParseAndValidate(reply, sourceText, context.Subject, bodyText);
         }, cancellationToken);
 
     public async Task<bool> IsDraftRewriteAvailableAsync(Guid localAccountId, CancellationToken cancellationToken = default)

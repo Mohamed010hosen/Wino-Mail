@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Wino.Core.Domain.Models.Ai;
 using Wino.Core.Domain.Models.Intelligence;
 using Wino.Mail.Api.Contracts.Ai;
 using Wino.Mail.Contracts.Content;
@@ -11,10 +12,19 @@ namespace Wino.Core.Domain.Interfaces;
 
 public interface IWinoIntelligenceCoordinator
 {
+    /// <summary>True when the user's own AI provider is selected and signed in or keyed; never contacts the network.</summary>
+    bool IsCustomAiConfigured { get; }
+
     Task<WinoIntelligenceSnapshot> GetSnapshotAsync(WinoIntelligenceContext context, CancellationToken cancellationToken = default);
     Task RequestProcessingAsync(WinoIntelligenceContext context, CancellationToken cancellationToken = default);
     Task<WinoIntelligenceOperationResult<string>> SummarizeAsync(WinoIntelligenceContext context, Guid requestId, CancellationToken cancellationToken = default);
     Task<WinoIntelligenceOperationResult<MailTranslationResult>> TranslateAsync(WinoIntelligenceContext context, Guid requestId, string? sourceLanguage, string targetLanguage, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Finds codes, dates and names in the active message on demand, through the user's configured AI provider.
+    /// Results that cannot be quoted from the message are discarded. Never runs automatically.
+    /// </summary>
+    Task<WinoIntelligenceOperationResult<MailAiDetails>> FindDetailsAsync(WinoIntelligenceContext context, Guid requestId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Whether the composer may offer rewrite for drafts of this account: AI Pack, current consent

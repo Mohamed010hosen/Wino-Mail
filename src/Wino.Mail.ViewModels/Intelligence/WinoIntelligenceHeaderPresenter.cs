@@ -50,6 +50,7 @@ public sealed partial class WinoIntelligenceHeaderPresenter : ObservableObject, 
     private readonly IMailContentProjector _contentProjector;
     private readonly IDispatcher _dispatcher;
     private readonly HashSet<Guid> _liveFeatureRequestIds = [];
+    private Guid? _aiDetailsRequestId;
 
     private string _currentRenderedHtml = string.Empty;
     private string? _readerText;
@@ -171,6 +172,25 @@ public sealed partial class WinoIntelligenceHeaderPresenter : ObservableObject, 
     /// <summary>Whether the reader shows the translated body rather than the original.</summary>
     [ObservableProperty]
     public partial bool IsShowingTranslation { get; set; }
+
+    /// <summary>Whether the on-demand details action is available for the current message.</summary>
+    [ObservableProperty]
+    public partial bool IsAiDetailsAvailable { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsAiDetailsBusy { get; set; }
+
+    [ObservableProperty]
+    public partial string AiDetailsStatusText { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string[] AiDetailCodes { get; set; } = [];
+
+    [ObservableProperty]
+    public partial string[] AiDetailDates { get; set; } = [];
+
+    [ObservableProperty]
+    public partial string[] AiDetailNames { get; set; } = [];
 
     /// <summary>Mirrors the header's process button: processing can be requested now.</summary>
     public bool CanRequestProcessing => IsProcessingAvailable
@@ -312,6 +332,7 @@ public sealed partial class WinoIntelligenceHeaderPresenter : ObservableObject, 
         _inferenceProjection = null;
         _translationMap = null;
         IsShowingTranslation = false;
+        ResetAiDetails();
     }
 
     /// <summary>Returns the translated body while a translation is shown, otherwise <paramref name="html"/>.</summary>
@@ -334,6 +355,7 @@ public sealed partial class WinoIntelligenceHeaderPresenter : ObservableObject, 
                 return;
             _intelligenceSnapshot = snapshot;
             ApplyIntelligenceSnapshot(snapshot);
+            RefreshAiDetailsAvailability();
         }
         catch (OperationCanceledException)
         {
@@ -479,6 +501,66 @@ public sealed partial class WinoIntelligenceHeaderPresenter : ObservableObject, 
         }
     }
 
+    /// <summary>
+    /// Runs the on-demand details request through the configured AI provider. Nothing is sent until the user calls
+    /// this command for the active message.
+    /// </summary>
+    public async Task RequestAiDetailsAsync()
+    {
+        if (!IsAiDetailsAvailable || IsAiDetailsBusy || _intelligenceContext is not { } context)
+            return;
+
+        if (_aiDetailsRequestId is { } previousRequestId)
+            _intelligenceCoordinator.CancelRequest(previousRequestId);
+
+        var requestId = Guid.NewGuid();
+        _aiDetailsRequestId = requestId;
+        IsAiDetailsBusy = true;
+        AiDetailCodes = [];
+        AiDetailDates = [];
+        AiDetailNames = [];
+        AiDetailsStatusText = Translator.AiDetails_Analyzing;
+
+        try
+        {
+            var result = await _intelligenceCoordinator.FindDetailsAsync(context, requestId);
+            if (!IsCurrent(result.ContentKey) || _aiDetailsRequestId != requestId)
+                return;
+
+            if (result.IsCanceled)
+            {
+                AiDetailsStatusText = string.Empty;
+                return;
+            }
+
+            if (!result.IsSuccess || result.Value is null)
+            {
+                AiDetailsStatusText = result.Error is { Length: > 0 } error
+                    ? string.Format(Translator.AiDetails_FailedFormat, error)
+                    : Translator.AiDetails_Failed;
+                return;
+            }
+
+            AiDetailCodes = [.. result.Value.Codes];
+            AiDetailDates = [.. result.Value.Dates];
+            AiDetailNames = [.. result.Value.Names];
+            AiDetailsStatusText = result.Value.IsEmpty ? Translator.AiDetails_Empty : string.Empty;
+        }
+        catch (Exception exception)
+        {
+            if (IsCurrent(context.ContentKey) && _aiDetailsRequestId == requestId)
+                AiDetailsStatusText = string.Format(Translator.AiDetails_FailedFormat, exception.Message);
+        }
+        finally
+        {
+            if (_aiDetailsRequestId == requestId)
+            {
+                _aiDetailsRequestId = null;
+                IsAiDetailsBusy = false;
+            }
+        }
+    }
+
     #endregion
 
     #region Context
@@ -490,6 +572,8 @@ public sealed partial class WinoIntelligenceHeaderPresenter : ObservableObject, 
         if (mailCopy is null || account is null || mailCopy.IsDraft || string.IsNullOrWhiteSpace(_currentRenderedHtml))
         {
             IsVisible = false;
+            IsAiDetailsAvailable = false;
+            ResetAiDetails();
             return;
         }
 
@@ -516,7 +600,8 @@ public sealed partial class WinoIntelligenceHeaderPresenter : ObservableObject, 
                 _currentRenderedHtml,
                 _inferenceProjection,
                 _translationProjection?.Projection,
-                mailCopy.IntelligenceMetadata);
+                mailCopy.IntelligenceMetadata,
+                _readerText);
         }
         else
         {
@@ -529,10 +614,12 @@ public sealed partial class WinoIntelligenceHeaderPresenter : ObservableObject, 
                 InferenceProjection = _inferenceProjection,
                 TranslationProjection = _translationProjection?.Projection,
                 IntelligenceMetadata = mailCopy.IntelligenceMetadata,
+                ReaderText = _readerText,
             };
         }
 
         await RefreshSnapshotAsync();
+        RefreshAiDetailsAvailability();
     }
 
     private void ShowIntelligenceHeaderImmediately(MailItemViewModel? mailItem)
@@ -540,6 +627,7 @@ public sealed partial class WinoIntelligenceHeaderPresenter : ObservableObject, 
         // Eligibility is resolved asynchronously. Start hidden so ineligible accounts never
         // see an Intelligence header flash while the shared access snapshot is loading.
         IsVisible = false;
+        RefreshAiDetailsAvailability();
         IntelligenceTiles = mailItem?.IntelligenceTiles;
         if (mailItem?.MailCopy is not { IsDraft: false } mailCopy)
             return;
@@ -553,6 +641,7 @@ public sealed partial class WinoIntelligenceHeaderPresenter : ObservableObject, 
         IsTranslateAvailable = false;
         IsProcessingAvailable = false;
         ProcessingState = WinoIntelligenceProcessingState.NotProcessed;
+        RefreshAiDetailsAvailability();
     }
 
     private void ApplyIntelligenceSnapshot(WinoIntelligenceSnapshot snapshot)
@@ -607,6 +696,28 @@ public sealed partial class WinoIntelligenceHeaderPresenter : ObservableObject, 
            ?? VerificationCodeExtractor.FromHeader(_subject, _readerText ?? _inferenceProjection?.NormalizedText)
            ?? string.Empty;
 
+    private void RefreshAiDetailsAvailability()
+    {
+        IsAiDetailsAvailable = _intelligenceCoordinator.IsCustomAiConfigured &&
+            _intelligenceContext is not null &&
+            _currentMailItem?.MailCopy is { IsDraft: false };
+    }
+
+    private void ResetAiDetails()
+    {
+        if (_aiDetailsRequestId is { } requestId)
+        {
+            _intelligenceCoordinator.CancelRequest(requestId);
+            _aiDetailsRequestId = null;
+        }
+
+        IsAiDetailsBusy = false;
+        AiDetailCodes = [];
+        AiDetailDates = [];
+        AiDetailNames = [];
+        AiDetailsStatusText = string.Empty;
+    }
+
     /// <summary>Cancels every request of the current context and hides the header.</summary>
     public void ClearContext()
     {
@@ -632,6 +743,8 @@ public sealed partial class WinoIntelligenceHeaderPresenter : ObservableObject, 
         _intelligenceSnapshot = null;
         IsVisible = false;
         VerificationCode = string.Empty;
+        IsAiDetailsAvailable = false;
+        ResetAiDetails();
     }
 
     #endregion
@@ -770,6 +883,7 @@ public sealed partial class WinoIntelligenceHeaderPresenter : ObservableObject, 
         HasTranslationResult = false;
         IsTranslationApplied = false;
         TranslationStatusText = string.Empty;
+        ResetAiDetails();
     }
 
     // A summary text set outside a request (a cached summary) is a finished summary.

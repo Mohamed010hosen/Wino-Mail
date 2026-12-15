@@ -23,7 +23,8 @@ public sealed record WinoIntelligenceContext(
     string Html,
     MailContentProjection? InferenceProjection = null,
     MailContentProjection? TranslationProjection = null,
-    MailIntelligenceMetadata? IntelligenceMetadata = null);
+    MailIntelligenceMetadata? IntelligenceMetadata = null,
+    string? ReaderText = null);
 
 public sealed record WinoIntelligenceSnapshot(
     bool IsVisible,
