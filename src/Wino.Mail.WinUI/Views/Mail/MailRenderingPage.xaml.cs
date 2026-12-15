@@ -216,8 +216,6 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
 
         Interlocked.Increment(ref _activeRenderCount);
 
-        Task? intelligenceLoadingTask = null;
-
         try
         {
             ApplyReaderPresentation();
@@ -225,39 +223,26 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
             UpdateAccessibleMailContext(string.Empty);
 
             // Read before the load starts: the engine's worker owns the message until the load ends.
-            _currentRenderedHtml = EngineMailMessageReader.GetBodyHtml(request.Message);
-            _intelligence.SetRenderedContent(_currentRenderedHtml);
-
-            // The header becomes visible before cloud/local metadata finishes loading.
-            intelligenceLoadingTask = LoadIntelligenceContextAsync();
-
+            var html = EngineMailMessageReader.GetBodyHtml(request.Message);
+            var replacingMessage = _messageReader.HasMessage;
             _messageReader.IsReaderView = IsReaderViewEnabled;
             var renderModel = await _messageReader.RenderAsync(request, cancellationToken);
+            if (IsStaleRender(renderVersion))
+                return renderModel;
 
-            if (!IsStaleRender(renderVersion))
-            {
-                UpdateAccessibleMailContext(renderModel.AccessibleText);
-                ViewModel.RefreshFind();
-            }
+            // Personal build: the previous content has been disposed after the first frame swap.
+            // Keep the current reader and its selection, release unused decoded resources.
+            if (replacingMessage)
+                App.Current.Services.GetRequiredService<MailEngineHost>().Trim(MemoryTrimLevel.Idle);
 
-            await intelligenceLoadingTask;
+            UpdateAccessibleMailContext(renderModel.AccessibleText);
+            ViewModel.RefreshFind();
 
-            // An encrypted message has no readable body until the engine decrypted it, so the header gets it now.
-            if (_currentRenderedHtml.Length == 0 && !IsStaleRender(renderVersion) &&
-                _messageReader.GetLoadedBodyHtml() is { Length: > 0 } resolvedHtml)
-            {
-                _currentRenderedHtml = resolvedHtml;
-                await LoadIntelligenceContextAsync();
-            }
-
+            // For encrypted mail only the renderer has the decrypted body.
+            _currentRenderedHtml = html.Length == 0 ? _messageReader.GetLoadedBodyHtml() : html;
+            await _intelligence.OnHtmlRendered(_currentRenderedHtml, ViewModel.Subject, ViewModel.FromAddress,
+                ViewModel.CreationDate, renderModel.AccessibleText ?? string.Empty);
             return renderModel;
-        }
-        catch
-        {
-            if (intelligenceLoadingTask is not null)
-                _ = ObserveIntelligenceLoadAsync(intelligenceLoadingTask);
-
-            throw;
         }
         finally
         {
@@ -266,18 +251,6 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
     }
 
     Task IMailMessageReader.ClearAsync() => ClearRenderedContentAsync();
-
-    private static async Task ObserveIntelligenceLoadAsync(Task intelligenceLoadingTask)
-    {
-        try
-        {
-            await intelligenceLoadingTask;
-        }
-        catch (Exception ex)
-        {
-            Log.Debug(ex, "Intelligence context loading ended with its abandoned render.");
-        }
-    }
 
     private bool IsStaleRender(int renderVersion) => renderVersion != Volatile.Read(ref _renderVersion);
 
@@ -529,6 +502,8 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
         // Clearing the renderer means this item is no longer being shown. The page stays alive for
         // a short grace period, so a re-selection must not be suppressed as an already-loaded item.
         _currentMailItem = null;
+        Interlocked.Increment(ref _renderVersion);
+        _intelligence.ClearContext();
         _intelligence.ForgetMailItem();
 
         if (Volatile.Read(ref _activeRenderCount) != 0)
@@ -566,7 +541,8 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
         _intelligence.ClearContext();
         _intelligence.ForgetMailItem();
         _currentMailItem = null;
-        _currentRenderedHtml = string.Empty;
+        Interlocked.Increment(ref _renderVersion);
+        ResetReaderContentState();
         RendererCommandBar.PopOutClicked -= RendererCommandBar_PopOutClicked;
         HideLinkTargetBar();
         _messageReader.Detach();
@@ -974,9 +950,6 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
         _intelligence.SummaryFailed += requestId => IntelligenceHeader.FailRequest(requestId);
     }
 
-    private Task LoadIntelligenceContextAsync()
-        => _intelligence.OnHtmlRendered(_currentRenderedHtml, ViewModel.Subject, ViewModel.FromAddress, ViewModel.CreationDate);
-
     private void Intelligence_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         switch (e.PropertyName)
@@ -1039,7 +1012,11 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
     }
 
     private async void IntelligenceHeader_CopyCodeRequested(object? sender, EventArgs e)
-        => await _intelligence.CopyVerificationCodeAsync();
+    {
+        // Personal build: the reader and row button copy and mark only the displayed message.
+        if (_currentMailItem is { } item && WinoApplication.Current is App app)
+            await app.CopyMailCodeAsync(item.UniqueId, _intelligence.VerificationCode);
+    }
 
     private async void IntelligenceHeader_FeatureRequested(object? sender, WinoIntelligenceRequestEventArgs e)
     {

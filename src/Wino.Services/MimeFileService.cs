@@ -224,6 +224,21 @@ public class MimeFileService : IMimeFileService
         }
     }
 
+    // Personal build: avoid projecting a whole document merely to probe an empty summary cache.
+    public bool HasSummaryCache(Guid accountId, Guid fileId)
+    {
+        var directory = GetMimeDirectoryPath(accountId, fileId);
+        try
+        {
+            return Directory.Exists(directory) && Directory.EnumerateFiles(directory, "summary-*.txt").Any();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.Debug(ex, "Unable to check for a saved summary.");
+            return false;
+        }
+    }
+
     public async Task<string> GetSummaryTextAsync(Guid accountId, Guid fileId, string cacheKey, CancellationToken cancellationToken = default)
     {
         try

@@ -154,6 +154,7 @@ public sealed partial class MailListPage : MailListPageAbstract,
         }
 
         MailListView.MailDragStateChanged += MailListViewMailDragStateChanged;
+        ViewModel.FirstPageReady += FirstPageReady;
 
         UpdateSelectAllButtonStatus();
         UpdateAdaptiveness();
@@ -163,6 +164,12 @@ public sealed partial class MailListPage : MailListPageAbstract,
         {
             WeakReferenceMessenger.Default.Send(new ActiveMailFolderChangedEvent(folderNavigationArgs.BaseFolderMenuItem, folderNavigationArgs.FolderInitLoadAwaitTask));
         }
+    }
+
+    private void FirstPageReady(object? sender, EventArgs e)
+    {
+        if (ViewModel.CanLoadMoreItems)
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, MailListView.FillViewportIfNeeded);
     }
 
     private void MailListPageLoaded(object sender, RoutedEventArgs e)
@@ -176,6 +183,7 @@ public sealed partial class MailListPage : MailListPageAbstract,
 
     public override void PrepareForClose()
     {
+        ViewModel.FirstPageReady -= FirstPageReady;
         base.PrepareForClose();
 
         // Mode switches clear Frame.Content without OnNavigatedFrom. The generated
@@ -195,6 +203,7 @@ public sealed partial class MailListPage : MailListPageAbstract,
 
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
+        ViewModel.FirstPageReady -= FirstPageReady;
         base.OnNavigatedFrom(e);
 
         _isDetachedComposerActive = false;

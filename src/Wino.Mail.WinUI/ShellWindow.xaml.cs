@@ -50,11 +50,6 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
     IRecipient<TitleBarShellContentUpdated>,
     IRecipient<WinoAccountProfileUpdatedMessage>,
     IRecipient<WinoAccountProfileDeletedMessage>,
-    IRecipient<DailyBriefingStateChanged>,
-    IRecipient<DailyBriefingOpenRequested>,
-    IRecipient<IntelligenceMetadataChanged>,
-    IRecipient<WinoIntelligenceAccessChanged>,
-    IRecipient<WinoIntelligenceEntitlementChanged>,
     IRecipient<WhatsNewOpened>,
     IRecipient<WhatsNewOpenRequested>,
     IRecipient<AccountSynchronizationProgressUpdatedMessage>,
@@ -67,8 +62,6 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
     public INavigationService NavigationService { get; } = WinoApplication.Current.Services.GetService<INavigationService>() ?? throw new Exception("NavigationService not registered in DI container.");
     private IMailDialogService MailDialogService { get; } = WinoApplication.Current.Services.GetRequiredService<IMailDialogService>();
     private IWinoAccountProfileService WinoAccountProfileService { get; } = WinoApplication.Current.Services.GetRequiredService<IWinoAccountProfileService>();
-    private IWinoAccountIntelligenceSnapshotService EntitlementService { get; } = WinoApplication.Current.Services.GetRequiredService<IWinoAccountIntelligenceSnapshotService>();
-    private ILocalIntelligenceService LocalIntelligenceService { get; } = WinoApplication.Current.Services.GetRequiredService<ILocalIntelligenceService>();
     private IWhatsNewService WhatsNewService { get; } = WinoApplication.Current.Services.GetRequiredService<IWhatsNewService>();
     private IWinoWindowManager WindowManager { get; } = WinoApplication.Current.Services.GetRequiredService<IWinoWindowManager>();
     private IRelayHealth? RelayHealth { get; } = WinoApplication.Current.Services.GetService<IRelayHealth>();
@@ -77,19 +70,15 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
     private bool _isAppLocked;
     private Action? _pendingUnlockContinuation;
     private TaskCompletionSource? _pendingUnlockCompletion;
-    private bool _isDailyBriefingOpenPending;
     private bool _isWhatsNewPending;
 
-    private bool _calendarReminderServerStartAttempted;
     private ITitleBarSearchHost? _activeTitleBarSearchHost;
     private IShellMenuProvider? _activeSynchronizationProvider;
     private float? _shellTitleOpacity;
     private const double ShellTitleSynchronizationButtonInset = 40;
     private bool _isBackButtonVisibilityReady;
     private bool _isSynchronizingTitleBarSearch;
-    private bool _hasDailyBriefingAccess;
 
-    private ICustomAiService CustomAiService { get; } = WinoApplication.Current.Services.GetRequiredService<ICustomAiService>();
     private ISearchHistoryService SearchHistoryService { get; } = WinoApplication.Current.Services.GetRequiredService<ISearchHistoryService>();
     private bool _isPreparedForClose;
     private bool _isCloseRequestInProgress;
@@ -99,8 +88,6 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
     {
         AppLockService = appLockService;
         InitializeComponent();
-        DailyBriefingPaneItem.Label = Translator.DailyBriefing_Menu;
-        AgendaPaneItem.Label = Translator.AgendaPane_Title;
 
         // Use the same root as NewThemeService. A local theme on ShellRoot would override
         // later changes to the outer WinUIEx content root instead of inheriting them.
@@ -127,12 +114,10 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
         if (_isAppLocked)
             ShowAppLock();
 
-        _ = RefreshDailyBriefingStateAsync();
         _ = RefreshWhatsNewButtonAsync();
         if (!_isAppLocked)
             _ = ShowRelayIntroductionTipIfPendingAsync();
         AttachRelayFallbackIndicator();
-        _ = EntitlementService.RefreshEntitlementAsync();
 
         // Handle window closing event for terminate vs background/tray behavior.
         Closed += OnWindowClosed;
@@ -291,10 +276,8 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
         ShellSubtitleText.Visibility = unlockedVisibility;
         ShellTitleText.Margin = new Thickness(_isAppLocked ? 16 : 0, 0, 0, 0);
 
-        // The side pane manages its own visibility; it stays closed because nothing can open it while locked.
         if (_isAppLocked)
         {
-            SidePaneHost.Close();
             RelayIntroductionTip.IsOpen = false;
         }
 
@@ -348,11 +331,6 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
             _ = ShowWhatsNewAsync();
         }
 
-        if (_isDailyBriefingOpenPending)
-        {
-            _isDailyBriefingOpenPending = false;
-            Receive(new DailyBriefingOpenRequested());
-        }
     }
 
     #endregion
@@ -397,40 +375,10 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
 
     private void MainFrameNavigated(object sender, Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
     {
-        if (!_calendarReminderServerStartAttempted)
-        {
-            _calendarReminderServerStartAttempted = true;
-            _ = StartCalendarReminderServerAsync();
-        }
-
         _isBackButtonVisibilityReady = true;
         ApplyTitleBarSearchHost();
         ApplyShellSynchronizationProvider();
         RefreshBackButtonVisibility();
-    }
-
-    private async Task StartCalendarReminderServerAsync()
-    {
-        try
-        {
-            var reminderServer = WinoApplication.Current.Services.GetService<ICalendarReminderServer>();
-            if (reminderServer != null)
-            {
-                await reminderServer.StartAsync();
-            }
-
-            // Reminders of the coming days are handed to Windows so they also fire while Wino is closed.
-            var toastScheduler = WinoApplication.Current.Services.GetService<CalendarReminderToastScheduler>();
-            if (toastScheduler != null)
-            {
-                await toastScheduler.StartAsync();
-            }
-        }
-        catch (Exception ex)
-        {
-            _calendarReminderServerStartAttempted = false;
-            Serilog.Log.Error(ex, "Failed to start calendar reminder server.");
-        }
     }
 
     private void PaneButtonClicked(Microsoft.UI.Xaml.Controls.TitleBar sender, object args)
@@ -476,53 +424,11 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
     public void Receive(WinoAccountProfileUpdatedMessage message)
     {
         DispatcherQueue.TryEnqueue(() => UpdateWinoAccountState(message.Account));
-        _ = RefreshDailyBriefingStateAsync();
     }
 
     public void Receive(WinoAccountProfileDeletedMessage message)
     {
         DispatcherQueue.TryEnqueue(() => UpdateWinoAccountState(null));
-        _ = RefreshDailyBriefingStateAsync();
-    }
-
-    public async void Receive(DailyBriefingStateChanged message) => await RefreshDailyBriefingStateAsync();
-
-    public void Receive(DailyBriefingOpenRequested message)
-    {
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            if (_isAppLocked)
-            {
-                _isDailyBriefingOpenPending = true;
-                return;
-            }
-
-            _ = OpenDailyBriefingPaneAsync();
-        });
-    }
-
-    /// <summary>Freshly imported artifacts can make the briefing unseen again, so the badge is re-evaluated.</summary>
-    public async void Receive(IntelligenceMetadataChanged message) => await RefreshDailyBriefingStateAsync();
-
-    public async void Receive(WinoIntelligenceAccessChanged message) => await RefreshDailyBriefingStateAsync();
-
-    public void Receive(WinoIntelligenceEntitlementChanged message)
-    {
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            _hasDailyBriefingAccess = DailyBriefingAvailability.IsAvailable(message.Entitlement.CanAccessSurfaces, CustomAiService);
-            if (!_hasDailyBriefingAccess)
-            {
-                SidePaneHost.Close(ShellSidePaneKind.DailyBriefing);
-                DailyBriefingPaneItem.HasBadge = false;
-            }
-
-            RefreshDailyBriefingButtonVisibility();
-            SynchronizeTitleBarSearchBox();
-        });
-
-        if (_hasDailyBriefingAccess)
-            _ = RefreshDailyBriefingStateAsync();
     }
 
     public void Receive(WhatsNewOpened message)
@@ -676,91 +582,6 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
         WeakReferenceMessenger.Default.Send(new WhatsNewOpened());
     }
 
-    private async void SidePaneSwitcherItemInvoked(object? sender, WinoModeSwitcherItemInvokedEventArgs e)
-    {
-        var kind = ReferenceEquals(e.Item, AgendaPaneItem) ? ShellSidePaneKind.Agenda : ShellSidePaneKind.DailyBriefing;
-
-        await SidePaneHost.ToggleAsync(kind);
-        SyncSidePaneToggleButtons();
-    }
-
-    private async Task OpenDailyBriefingPaneAsync()
-    {
-        await SidePaneHost.OpenAsync(ShellSidePaneKind.DailyBriefing);
-        SyncSidePaneToggleButtons();
-    }
-
-    private void SidePaneHostActivePaneChanged(object? sender, EventArgs e) => SyncSidePaneToggleButtons();
-
-    private void SidePaneHostPaneAvailabilityChanged(object? sender, EventArgs e) => RefreshAgendaButtonVisibility();
-
-    private void SidePaneHostPaneDismissedByKeyboard(object? sender, ShellSidePaneKind kind)
-    {
-        SidePaneSwitcher.FocusItem(kind == ShellSidePaneKind.Agenda ? AgendaPaneItem : DailyBriefingPaneItem);
-    }
-
-    private void SyncSidePaneToggleButtons()
-    {
-        SidePaneSwitcher.SelectedItem = SidePaneHost.ActivePane switch
-        {
-            ShellSidePaneKind.DailyBriefing => DailyBriefingPaneItem,
-            ShellSidePaneKind.Agenda => AgendaPaneItem,
-            _ => null,
-        };
-    }
-
-    private void RefreshAgendaButtonVisibility()
-    {
-        var isOffered = SidePaneHost.IsAvailable(ShellSidePaneKind.Agenda);
-
-        AgendaPaneItem.IsVisible = isOffered;
-        RefreshSidePaneSwitcherVisibility();
-        if (!isOffered)
-            SidePaneHost.Close(ShellSidePaneKind.Agenda);
-    }
-
-    private async Task RefreshDailyBriefingStateAsync()
-    {
-        try
-        {
-            var entitlement = await EntitlementService.GetEntitlementAsync().ConfigureAwait(false);
-            var hasAccess = DailyBriefingAvailability.IsAvailable(entitlement.CanAccessSurfaces, CustomAiService);
-            var eligible = hasAccess
-                ? await LocalIntelligenceService.GetEligibleAccountsAsync().ConfigureAwait(false)
-                : [];
-            var unseen = eligible.Count > 0
-                ? await LocalIntelligenceService.GetUnseenStateAsync().ConfigureAwait(false)
-                : new DailyBriefingUnseenState(false, null);
-            DispatcherQueue.TryEnqueue(() =>
-            {
-                _hasDailyBriefingAccess = hasAccess;
-                DailyBriefingPaneItem.HasBadge = unseen.HasUnseenContent;
-                RefreshDailyBriefingButtonVisibility();
-            });
-        }
-        catch (Exception exception)
-        {
-            Serilog.Log.Error(exception, "Failed to refresh the Daily Briefing title-bar state.");
-            DispatcherQueue.TryEnqueue(() =>
-            {
-                _hasDailyBriefingAccess = false;
-                DailyBriefingPaneItem.HasBadge = false;
-                RefreshDailyBriefingButtonVisibility();
-            });
-        }
-    }
-
-    private void RefreshDailyBriefingButtonVisibility()
-    {
-        DailyBriefingPaneItem.IsVisible = _hasDailyBriefingAccess;
-        RefreshSidePaneSwitcherVisibility();
-    }
-
-    private void RefreshSidePaneSwitcherVisibility()
-        => SidePaneSwitcher.Visibility = DailyBriefingPaneItem.IsVisible || AgendaPaneItem.IsVisible
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-
     private void UpdateTitleBarColors(bool isDarkTheme)
     {
         DispatcherQueue.TryEnqueue(() =>
@@ -825,11 +646,8 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
             UpdateShellTitles();
         }
 
-        // A side pane floats over the page it was opened on. A mode switch replaces that page,
-        // so the pane closes instead of hanging over the new one.
         if (propertyName == nameof(IStatePersistanceService.ApplicationMode))
         {
-            SidePaneHost.Close();
 
             var applicationMode = StatePersistanceService.ApplicationMode;
 
@@ -1307,11 +1125,6 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
         WeakReferenceMessenger.Default.Register<InfoBarMessageRequested>(this);
         WeakReferenceMessenger.Default.Register<WinoAccountProfileUpdatedMessage>(this);
         WeakReferenceMessenger.Default.Register<WinoAccountProfileDeletedMessage>(this);
-        WeakReferenceMessenger.Default.Register<DailyBriefingStateChanged>(this);
-        WeakReferenceMessenger.Default.Register<DailyBriefingOpenRequested>(this);
-        WeakReferenceMessenger.Default.Register<IntelligenceMetadataChanged>(this);
-        WeakReferenceMessenger.Default.Register<WinoIntelligenceAccessChanged>(this);
-        WeakReferenceMessenger.Default.Register<WinoIntelligenceEntitlementChanged>(this);
         WeakReferenceMessenger.Default.Register<WhatsNewOpened>(this);
         WeakReferenceMessenger.Default.Register<WhatsNewOpenRequested>(this);
         WeakReferenceMessenger.Default.Register<AccountSynchronizationProgressUpdatedMessage>(this);
@@ -1325,11 +1138,6 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
         WeakReferenceMessenger.Default.Unregister<InfoBarMessageRequested>(this);
         WeakReferenceMessenger.Default.Unregister<WinoAccountProfileUpdatedMessage>(this);
         WeakReferenceMessenger.Default.Unregister<WinoAccountProfileDeletedMessage>(this);
-        WeakReferenceMessenger.Default.Unregister<DailyBriefingStateChanged>(this);
-        WeakReferenceMessenger.Default.Unregister<DailyBriefingOpenRequested>(this);
-        WeakReferenceMessenger.Default.Unregister<IntelligenceMetadataChanged>(this);
-        WeakReferenceMessenger.Default.Unregister<WinoIntelligenceAccessChanged>(this);
-        WeakReferenceMessenger.Default.Unregister<WinoIntelligenceEntitlementChanged>(this);
         WeakReferenceMessenger.Default.Unregister<WhatsNewOpened>(this);
         WeakReferenceMessenger.Default.Unregister<WhatsNewOpenRequested>(this);
         WeakReferenceMessenger.Default.Unregister<AccountSynchronizationProgressUpdatedMessage>(this);

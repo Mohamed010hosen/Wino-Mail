@@ -25,7 +25,8 @@ public sealed class ApplicationRuntimeInitialization(
     Func<IEnumerable<IStartupInitializer>>? startupInitializers = null,
     Func<ICredentialStoreMigrationService?>? credentialMigration = null,
     Func<ScheduledSendDispatcher>? scheduledSends = null,
-    Func<IMailFollowUpService>? followUps = null)
+    Func<IMailFollowUpService>? followUps = null,
+    bool mailOnly = false)
 {
     private int _completedStep;
     private bool _startupInitializersCompleted;
@@ -57,6 +58,16 @@ public sealed class ApplicationRuntimeInitialization(
             _entitlementRefresh = entitlement().RefreshEntitlementAsync(cancellationToken);
         }, cancellationToken);
 
+        // Personal build: interactive translation and summaries use the provider and keys directly.
+        // Do not subscribe the background classifier to every incoming message.
+        if (!mailOnly)
+            await InitializeClassificationAsync(cancellationToken);
+
+        await StepAsync(10, () => keys().InitializeAsync(cancellationToken), cancellationToken);
+    }
+
+    private async Task InitializeClassificationAsync(CancellationToken cancellationToken)
+    {
         // This method installs several subscriptions before returning. If it throws part
         // way through, the singleton cannot safely be retried without its own rollback.
         await StepAsync(9, async () =>
@@ -78,14 +89,12 @@ public sealed class ApplicationRuntimeInitialization(
                 throw new RuntimeInitializationFaultException(ex);
             }
         }, cancellationToken);
-
-        await StepAsync(10, () => keys().InitializeAsync(cancellationToken), cancellationToken);
     }
 
     public Task RunBackgroundStartupAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.WhenAll(_entitlementRefresh, pictures().BackfillAsync(), StartPushRelayAsync(cancellationToken), StartScheduledSendsAsync(),
+        return Task.WhenAll(_entitlementRefresh, mailOnly ? Task.CompletedTask : pictures().BackfillAsync(), StartPushRelayAsync(cancellationToken), StartScheduledSendsAsync(),
             StartFollowUpsAsync());
     }
 

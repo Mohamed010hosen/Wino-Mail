@@ -1,3 +1,4 @@
+using Wino.Core.Domain.Models.Platform;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -52,6 +53,7 @@ internal sealed class SearchIndexWorker : IDisposable
     private readonly Lock _workerLock = new();
     private readonly Timer _quietTimer;
     private readonly DateTime _sweepNotBeforeUtc;
+    private readonly MailWindowActivity? _windowActivity;
 
     private Thread? _worker;
     private long _storeStamp;
@@ -68,7 +70,7 @@ internal sealed class SearchIndexWorker : IDisposable
     private int _suppressedFailures;
     private DateTime _failureWindowStartUtc;
 
-    public SearchIndexWorker(string indexPath, IApplicationConfiguration configuration, IMainDatabaseMailReader mainDatabase, SearchQueryEngine query, Func<IAccountTraitsResolver?> traitsResolver)
+    public SearchIndexWorker(string indexPath, IApplicationConfiguration configuration, IMainDatabaseMailReader mainDatabase, SearchQueryEngine query, Func<IAccountTraitsResolver?> traitsResolver, MailWindowActivity? windowActivity)
     {
         IndexPath = indexPath;
         _configuration = configuration;
@@ -78,7 +80,12 @@ internal sealed class SearchIndexWorker : IDisposable
         _traitsResolver = new Lazy<IAccountTraitsResolver?>(traitsResolver, LazyThreadSafetyMode.PublicationOnly);
         _quietTimer = new Timer(static state => (state as SearchIndexWorker)?.OnQuietTimer(), this, Timeout.Infinite, Timeout.Infinite);
         _sweepNotBeforeUtc = DateTime.UtcNow + LaunchSweepDelay;
+        _windowActivity = windowActivity;
+        if (_windowActivity != null)
+            _windowActivity.Changed += WakeForWindowChange;
     }
+
+    private void WakeForWindowChange() => _signal.Set();
 
     public string IndexPath { get; }
 
@@ -176,7 +183,13 @@ internal sealed class SearchIndexWorker : IDisposable
 
     public void OnSynchronizationCompleted(Guid accountId)
     {
-        _mainDatabaseReady = true;
+        // Personal build: ordinary Inbox ticks never start a whole-mailbox sweep. The first
+        // search reconciles interrupted saves. Newly opened bodies use the incremental queue.
+        if (_windowActivity == null)
+            _mainDatabaseReady = true;
+        else if (!_storedQueues.TryGetValue(accountId, out var pending) || pending.IsEmpty)
+            return;
+
         if (_storedQueues.TryGetValue(accountId, out var queue) && !queue.IsEmpty)
         {
             _readyAccounts[accountId] = 0;
@@ -261,7 +274,7 @@ internal sealed class SearchIndexWorker : IDisposable
             while (!_stopping)
             {
                 var hasWork = false;
-                var wait = IdleWait;
+                var wait = Timeout.InfiniteTimeSpan;
                 try
                 {
                     if (HandleDeleteDataRequests(ref store))
@@ -275,6 +288,15 @@ internal sealed class SearchIndexWorker : IDisposable
                         continue;
                     }
 
+                    if (_windowActivity is { IsActive: false } && _deletes.IsEmpty)
+                    {
+                        store?.Dispose();
+                        store = null;
+                        _indexing = false;
+                        _signal.WaitOne();
+                        continue;
+                    }
+
                     if (store is null)
                     {
                         store = SearchIndexStore.OpenForWrite(IndexPath);
@@ -282,13 +304,16 @@ internal sealed class SearchIndexWorker : IDisposable
                     }
 
                     hasWork |= ApplyDeletes(store);
+                    if (_windowActivity is { IsActive: false })
+                        continue;
+
                     hasWork |= IndexNextQueuedBatch(store);
                     if (!hasWork && _mainDatabaseReady)
                     {
                         var sweepIn = _sweepNotBeforeUtc - DateTime.UtcNow;
                         if (sweepIn > TimeSpan.Zero)
                         {
-                            wait = sweepIn < IdleWait ? sweepIn : IdleWait;
+                            wait = sweepIn;
                         }
                         else
                         {
@@ -318,6 +343,8 @@ internal sealed class SearchIndexWorker : IDisposable
                                 {
                                     store.Optimize();
                                     store.Checkpoint();
+                                    backfill = [];
+                                    backfillPosition = 0;
                                     Logger.Information("Advanced Search indexed the MIME on this device: {Count} messages.", _indexed);
                                 }
                             }
@@ -349,10 +376,12 @@ internal sealed class SearchIndexWorker : IDisposable
                         Logger.Information("Advanced Search deleted its damaged index and builds it again.");
                         _indexed = 0;
                         _failedUntilUtc = DateTime.MinValue;
+                        continue;
                     }
                     else
                     {
                         _failedUntilUtc = DateTime.UtcNow + FailureBackoff;
+                        wait = FailureBackoff;
                     }
                 }
 
@@ -810,6 +839,8 @@ internal sealed class SearchIndexWorker : IDisposable
 
     public void Dispose()
     {
+        if (_windowActivity != null)
+            _windowActivity.Changed -= WakeForWindowChange;
         _stopping = true;
         _signal.Set();
         Thread? worker;

@@ -9,9 +9,8 @@ namespace Wino.Mail.Controls.ContactPicture;
 
 /// <summary>
 /// PersonPicture that resolves a contact avatar with Local picture -> Gravatar -> Favicon -> Initials
-/// priority. Bound identities (<see cref="IContactPicture"/>) are immutable; the
-/// picture is resolved exactly once per identity and never re-reacts to property
-/// changes. Safe under aggressive ListView container recycling: recycling both
+/// priority. Bound identities (<see cref="IContactPicture"/>) are immutable; an
+/// offscreen mail row reloads its thumbnail from cache when it comes back. Safe under aggressive ListView container recycling: recycling both
 /// cancels the in-flight load and changes the identity key, and an async result
 /// is applied only after re-validating that identity on the UI thread.
 /// </summary>
@@ -44,6 +43,20 @@ public sealed partial class WinoContactPicture : PersonPicture
     private string? _appliedImageKey;
     private string? _normalizedAddress;
     private string? _localImagePath;
+    private bool _inViewport;
+
+    // Personal build: opt in on mail rows only. Other contact controls keep their normal lifetime.
+    public static readonly DependencyProperty LoadOnlyInViewportProperty = DependencyProperty.Register(
+        nameof(LoadOnlyInViewport),
+        typeof(bool),
+        typeof(WinoContactPicture),
+        new PropertyMetadata(false));
+
+    public bool LoadOnlyInViewport
+    {
+        get => (bool)GetValue(LoadOnlyInViewportProperty);
+        set => SetValue(LoadOnlyInViewportProperty, value);
+    }
 
     public WinoContactPicture()
     {
@@ -120,20 +133,39 @@ public sealed partial class WinoContactPicture : PersonPicture
 
         // Initials placeholder is applied synchronously so a freshly recycled row
         // is never blank. The generated background belongs to initials mode only.
-        Initials = ContactVisual.GetInitials(name, address);
-        Background = new SolidColorBrush(ContactVisual.GetBackgroundColor(name.Length > 0 ? name : address));
-        Foreground = new SolidColorBrush(Colors.White);
+        ShowInitials(name, address);
 
-        if (!IsLoaded || (_localImagePath is null &&
-            (_normalizedAddress is null || (!IsGravatarEnabled && !IsFaviconEnabled)))) return;
-
-        StartLoad();
+        if (IsLoaded)
+            LoadVisiblePicture();
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        // The container was unloaded mid-fetch and reattached for the same item;
-        // Contact did not change, so OnContactChanged will not re-fire. Resume.
+        if (LoadOnlyInViewport)
+            EffectiveViewportChanged += OnViewportChanged;
+        else
+            LoadVisiblePicture();
+    }
+
+    private void OnViewportChanged(FrameworkElement sender, EffectiveViewportChangedEventArgs args)
+    {
+        var view = args.EffectiveViewport;
+        var visible = view.Right > 0 && view.Bottom > 0 && view.Left < ActualWidth && view.Top < ActualHeight;
+        if (visible == _inViewport)
+            return;
+
+        _inViewport = visible;
+        if (visible)
+            LoadVisiblePicture();
+        else
+            ReleasePicture();
+    }
+
+    private void LoadVisiblePicture()
+    {
+        if (LoadOnlyInViewport && !_inViewport)
+            return;
+
         if (_identityKey is not null &&
             !string.Equals(_appliedImageKey, _identityKey, StringComparison.Ordinal) &&
             _loadCancellation is null &&
@@ -146,9 +178,35 @@ public sealed partial class WinoContactPicture : PersonPicture
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
-        // Cancel only. ListView raises Unloaded on containers it later reuses,
-        // so applied picture and identity state must survive.
+        if (LoadOnlyInViewport)
+        {
+            EffectiveViewportChanged -= OnViewportChanged;
+            _inViewport = false;
+            ReleasePicture();
+        }
+        else
+        {
+            CancelPendingLoad();
+        }
+    }
+
+    private void ReleasePicture()
+    {
         CancelPendingLoad();
+        if (_appliedImageKey is null)
+            return;
+
+        ProfilePicture = null;
+        _appliedImageKey = null;
+        if (ContactPicture is IContactPicture contact)
+            ShowInitials(contact.Name?.Trim() ?? string.Empty, _normalizedAddress ?? string.Empty);
+    }
+
+    private void ShowInitials(string name, string address)
+    {
+        Initials = ContactVisual.GetInitials(name, address);
+        Background = new SolidColorBrush(ContactVisual.GetBackgroundColor(name.Length > 0 ? name : address));
+        Foreground = new SolidColorBrush(Colors.White);
     }
 
     private void CancelPendingLoad()

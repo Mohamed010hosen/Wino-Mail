@@ -9,6 +9,7 @@ using Wino.Core.Domain.Entities.Mail;
 using Wino.Core.Domain.Entities.Shared;
 using Wino.Core.Domain.Enums;
 using Wino.Core.Domain.Interfaces;
+using Wino.Core.Domain.Misc;
 using Wino.Core.Domain.Models.Intelligence;
 using Wino.Mail.Controls.Core;
 using Wino.Mail.Controls.Core.IntelligenceTileBar;
@@ -44,6 +45,7 @@ public partial class MailItemViewModel : ObservableObject, IMailListItem, IMailI
     [NotifyPropertyChangedFor(nameof(DraftSyncTooltip))]
     [NotifyPropertyChangedFor(nameof(DraftId))]
     [NotifyPropertyChangedFor(nameof(Id))]
+    [NotifyPropertyChangedFor(nameof(HasVerificationCode))]
     [NotifyPropertyChangedFor(nameof(Subject))]
     [NotifyPropertyChangedFor(nameof(PreviewText))]
     [NotifyPropertyChangedFor(nameof(FromAddress))]
@@ -449,6 +451,9 @@ public partial class MailItemViewModel : ObservableObject, IMailListItem, IMailI
         set => SetProperty(MailCopy.Id, value, MailCopy, (u, n) => u.Id = n);
     }
 
+    // Personal build: only realized rows inspect the local header, even if a translated headline is showing.
+    public bool HasVerificationCode => !IsDraft && VerificationCodeExtractor.FromHeader(Subject, MailCopy.PreviewText) != null;
+
     public string Subject
     {
         get => MailCopy.Subject ?? string.Empty;
@@ -751,6 +756,9 @@ public partial class MailItemViewModel : ObservableObject, IMailListItem, IMailI
                 changedProperties.Add(propertyName);
             }
         }
+
+        if ((changedFlags & (MailCopyChangeFlags.Subject | MailCopyChangeFlags.PreviewText | MailCopyChangeFlags.IsDraft)) != 0)
+            Queue(nameof(HasVerificationCode));
 
         if ((changedFlags & MailCopyChangeFlags.CreationDate) != 0)
         {

@@ -24,7 +24,7 @@ public static class SettingsPageAvailability
     /// </summary>
     public static bool IsAvailable(WinoPage page, IPlatformCapabilities capabilities) => page switch
     {
-        WinoPage.CompanionSettingsPage => capabilities.Tray,
+        WinoPage.CompanionSettingsPage => capabilities.Tray && !capabilities.MailOnly,
         WinoPage.WidgetsLiveTilesSettingsPage => capabilities.WidgetsAndLiveTiles,
         WinoPage.VoiceControlSettingsPage => capabilities.VoiceControl,
         WinoPage.VoiceBrainPage => capabilities.VoiceControl,

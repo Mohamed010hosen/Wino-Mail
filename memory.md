@@ -41,7 +41,11 @@ Last updated: 10 Dec 2026.
   account. Do not switch it to OpenAI's official "Sign in with ChatGPT".
 - The Codex `client_version` in `CustomAiService` must stay current: the backend hides models newer than it,
   which is what once emptied the model list.
-- To Do stays. Ask before removing it.
+- Personal Windows build is mail only by request. Keep the native tray icon, Inbox alerts,
+  on-demand message reading, local search, translation and summaries. Do not restart the
+  archive downloader, automatic classification, companion, widgets, task or calendar loops.
+  Saved mail and the existing search index stay in place. A new body becomes searchable
+  after it is fetched and indexed with the window open.
 - Settings are not imported from the Store build; only the database and the encrypted credential folders are.
 
 ## Still open

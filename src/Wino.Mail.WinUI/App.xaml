@@ -132,18 +132,12 @@
                     </Style>
                 </ResourceDictionary>
                 <ResourceDictionary Source="ms-appx:///CommunityToolkit.WinUI.Controls.Segmented/Segmented/Segmented.xaml" />
-                <ResourceDictionary Source="Controls/ListView/WinoListViewStyles.xaml" />
                 <ResourceDictionary Source="/Styles/ItemContainerStyles.xaml" />
                 <ResourceDictionary Source="/Styles/WinoContactPicture.xaml" />
                 <ResourceDictionary Source="Controls/ListView/WinoListViewStyles.xaml" />
 
-                <ResourceDictionary Source="/Styles/CalendarThemeResources.xaml" />
-
-                <ResourceDictionary Source="/Styles/WinoCalendarTypeSelectorControl.xaml" />
-
                 <coreStyles:WinoExpanderStyle />
                 <ResourceDictionary Source="/Styles/WinoAppShellNavigationViewStyle.xaml" />
-                <ResourceDictionary Source="/Styles/CalendarViewStyles.xaml" />
                 <ResourceDictionary Source="AppThemes/Default.xaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>

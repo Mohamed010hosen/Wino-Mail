@@ -111,4 +111,7 @@ public interface IPlatformCapabilities
     /// and the index results and operators in the search box. There is no setting.
     /// </summary>
     bool LocalSearch => false;
+
+    // Personal build: local search can stay available without unattended downloads or other app modes.
+    bool MailOnly => false;
 }

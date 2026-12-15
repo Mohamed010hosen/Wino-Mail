@@ -52,6 +52,7 @@ public sealed partial class WinoIntelligenceHeaderPresenter : ObservableObject, 
     private readonly HashSet<Guid> _liveFeatureRequestIds = [];
 
     private string _currentRenderedHtml = string.Empty;
+    private string? _readerText;
     private string _subject = string.Empty;
     private string _sender = string.Empty;
     private DateTime _creationDate;
@@ -260,6 +261,7 @@ public sealed partial class WinoIntelligenceHeaderPresenter : ObservableObject, 
     /// </summary>
     public void SetRenderedContent(string? html)
     {
+        _readerText = null;
         _currentRenderedHtml = html ?? string.Empty;
         var canProject = MailContentProjectorExtensions.CanProjectRenderedHtml(_currentRenderedHtml);
         _translationProjection = canProject
@@ -276,9 +278,23 @@ public sealed partial class WinoIntelligenceHeaderPresenter : ObservableObject, 
     /// Builds the intelligence context of the rendered message and loads its snapshot. Calls
     /// <see cref="SetRenderedContent"/> first when <paramref name="html"/> was not recorded yet.
     /// </summary>
-    public Task OnHtmlRendered(string? html, string? subject, string? from, DateTime created)
+    public Task OnHtmlRendered(string? html, string? subject, string? from, DateTime created, string? readerText = null)
     {
-        if (!string.Equals(html ?? string.Empty, _currentRenderedHtml, StringComparison.Ordinal))
+        // Personal build: Windows already extracted readable text for accessibility. Reuse it for
+        // local verification codes. No translation tree or summary segments until requested.
+        if (readerText != null)
+        {
+            var content = html ?? string.Empty;
+            var sameContent = string.Equals(content, _currentRenderedHtml, StringComparison.Ordinal) &&
+                              string.Equals(subject ?? string.Empty, _subject, StringComparison.Ordinal) &&
+                              string.Equals(from ?? string.Empty, _sender, StringComparison.Ordinal) &&
+                              created == _creationDate;
+            if (!sameContent)
+                ResetContent();
+            _currentRenderedHtml = content;
+            _readerText = readerText;
+        }
+        else if (!string.Equals(html ?? string.Empty, _currentRenderedHtml, StringComparison.Ordinal))
             SetRenderedContent(html);
 
         _subject = subject ?? string.Empty;
@@ -291,6 +307,7 @@ public sealed partial class WinoIntelligenceHeaderPresenter : ObservableObject, 
     public void ResetContent()
     {
         _currentRenderedHtml = string.Empty;
+        _readerText = null;
         _translationProjection = null;
         _inferenceProjection = null;
         _translationMap = null;
@@ -585,8 +602,9 @@ public sealed partial class WinoIntelligenceHeaderPresenter : ObservableObject, 
     /// any subscription or classification.
     /// </summary>
     private string DetectVerificationCode()
-        => VerificationCodeExtractor.TryExtract(_subject)
-           ?? VerificationCodeExtractor.TryExtract(_inferenceProjection?.NormalizedText)
+        // Personal build: use the same subject/preview matching as the toast, plus the loaded body.
+        => VerificationCodeExtractor.FromHeader(_subject, _currentMailItem?.MailCopy.PreviewText)
+           ?? VerificationCodeExtractor.FromHeader(_subject, _readerText ?? _inferenceProjection?.NormalizedText)
            ?? string.Empty;
 
     /// <summary>Cancels every request of the current context and hides the header.</summary>
@@ -639,6 +657,11 @@ public sealed partial class WinoIntelligenceHeaderPresenter : ObservableObject, 
             return;
         }
 
+        if (_translationProjection is null && MailContentProjectorExtensions.CanProjectRenderedHtml(context.Html))
+        {
+            _translationProjection = _contentProjector.Project(context.Html, MailContentProjectionProfile.Translation);
+        }
+
         var requestId = Guid.NewGuid();
         _translationRequestId = requestId;
         IsTranslationBusy = true;
@@ -651,7 +674,7 @@ public sealed partial class WinoIntelligenceHeaderPresenter : ObservableObject, 
         try
         {
             result = await _intelligenceCoordinator.TranslateAsync(
-                context,
+                context with { TranslationProjection = _translationProjection?.Projection },
                 requestId,
                 sourceLanguage,
                 targetLanguage);

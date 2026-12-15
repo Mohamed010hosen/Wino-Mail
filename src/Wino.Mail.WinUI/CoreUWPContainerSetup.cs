@@ -7,7 +7,6 @@ using Wino.Mail.WinUI.Activation;
 using Wino.Mail.WinUI.Extensions;
 using Wino.Mail.WinUI.Interfaces;
 using Wino.Mail.WinUI.Services;
-using Wino.Mail.WinUI.Services.WidgetsAndTiles;
 using Wino.Services;
 using Wino.Services.Security;
 using Wino.Platform.Windows;
@@ -28,6 +27,7 @@ public static class CoreUWPContainerSetup
         services.AddSingleton<WinUIDispatcher>();
         services.AddSingleton<IDispatcher>(provider => provider.GetRequiredService<WinUIDispatcher>());
 
+        services.AddSingleton<MailWindowActivity>();
         services.AddSingleton<IWinoWindowManager, WinoWindowManager>();
         services.AddSingleton<IWindowsMainWindowHost, WindowsMainWindowHost>();
         // The engine host, its unsubscribe reader (in place of the header reader of the web view heads) and the
@@ -43,7 +43,6 @@ public static class CoreUWPContainerSetup
             SessionStartActivation.SyncRegistrationAsync));
         services.AddSingleton<IPreferencesService, PreferencesService>();
         services.AddSingleton<WindowsShellPreferences>();
-        services.AddSingleton<WidgetsAndTilesService>();
         // DPAPI-protected secure items under LocalState\secure; earlier releases' plaintext columns and files move there at startup.
         services.AddProtectedFileCredentialStorage();
         services.AddSingleton<IPlatformCapabilities>(_ => new PlatformCapabilities(
@@ -52,10 +51,10 @@ public static class CoreUWPContainerSetup
             StartupIntegration: true, Tray: true, GlobalHotkeys: true, GeneralActivation: true,
             MicrosoftStore: true, RemoteNotifications: false, KeyboardShortcuts: true, FileBackup: true, Purchases: true,
             AppModeTaskbarIdentity: true, PointerHover: true, MailListDensity: true, PresentationDetection: true,
-            ConfigurableSyncIntervals: true, BadgeLaunchNavigation: true, AddressFirstAccountSetup: true, WidgetsAndLiveTiles: true,
-            AttachmentSecurityCheck: true, VoiceControl: true, AppLock: true, FlaggedMailTaskView: true, MailTriage: true,
-            MailFollowUp: true, SharedMailboxSettings: true, VirtualFolders: true,
-            VirtualFolderBlockSeparatorItem: true, LocalSearch: true));
+            ConfigurableSyncIntervals: true, BadgeLaunchNavigation: true, AddressFirstAccountSetup: true, WidgetsAndLiveTiles: false,
+            AttachmentSecurityCheck: true, VoiceControl: false, AppLock: true, FlaggedMailTaskView: false, MailTriage: true,
+            MailFollowUp: false, SharedMailboxSettings: true, VirtualFolders: true,
+            VirtualFolderBlockSeparatorItem: true, LocalSearch: true, MailOnly: true));
         // The desktop socket (Wino.PushRelay.Socket): the key is a DPAPI-protected file. ApplicationRuntimeInitialization
         // starts the socket after the relay registration in background startup.
         services.AddSingleton<IPushRelaySocketKeyStore, ProtectedFilePushRelaySocketKeyStore>();

@@ -76,12 +76,6 @@ public sealed partial class NotificationSettingsPage : NotificationSettingsPageA
     private void PlayMailNotificationSoundButton_Click(object sender, RoutedEventArgs e)
         => NotificationSoundPlayer.Play(ViewModel.SelectedMailSoundEvent);
 
-    private void PlayCalendarNotificationSoundButton_Click(object sender, RoutedEventArgs e)
-        => NotificationSoundPlayer.Play(ViewModel.SelectedCalendarSoundEvent);
-
-    private void PlayTaskNotificationSoundButton_Click(object sender, RoutedEventArgs e)
-        => NotificationSoundPlayer.Play(ViewModel.SelectedTaskSoundEvent);
-
     private void PlayAccountNotificationSoundButton_Click(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { DataContext: AccountNotificationSettingsViewModel account })

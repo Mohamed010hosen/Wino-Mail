@@ -183,9 +183,9 @@ public partial class AccountDetailsPageViewModel : MailBaseViewModel, IRecipient
     public bool IsFocusedInboxSupportedForAccount => Account != null && Account.Preferences.IsFocusedInboxEnabled != null;
     public bool IsImapServer => ServerInformation != null && Account is { ProviderType: not MailProviderType.Exchange, IsLocalOnly: false };
     public bool HasMailAccess => Account?.IsMailAccessGranted == true;
-    public bool HasCalendarAccess => Account?.IsCalendarAccessGranted == true;
-    public bool HasContactAccess => Account?.IsContactAccessGranted == true;
-    public bool HasTaskAccess => Account?.IsTaskAccessGranted == true;
+    public bool HasCalendarAccess => Wino.Core.Domain.Models.Accounts.AppModeVisibility.All.IsAvailable(WinoApplicationMode.Calendar) && Account?.IsCalendarAccessGranted == true;
+    public bool HasContactAccess => Wino.Core.Domain.Models.Accounts.AppModeVisibility.All.IsAvailable(WinoApplicationMode.Contacts) && Account?.IsContactAccessGranted == true;
+    public bool HasTaskAccess => Wino.Core.Domain.Models.Accounts.AppModeVisibility.All.IsAvailable(WinoApplicationMode.Tasks) && Account?.IsTaskAccessGranted == true;
     public bool IsTaskReauthorizationRequired => Account?.IsTaskReauthorizationRequired == true;
     public bool IsContactReauthorizationRequired => Account?.IsContactReauthorizationRequired == true;
     public bool IsOAuthCapabilityEditable => Account != null && _providers.GetTraits(Account.ProviderType).UsesInteractiveOAuth;

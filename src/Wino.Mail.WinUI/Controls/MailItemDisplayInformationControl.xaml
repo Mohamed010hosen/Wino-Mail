@@ -85,6 +85,7 @@
 
                 <mailControls:WinoContactPicture
                     x:Name="ContactImage"
+                    LoadOnlyInViewport="True"
                     Width="35"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"

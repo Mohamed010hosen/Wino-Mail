@@ -16,6 +16,7 @@ using Wino.Core.Domain.Enums;
 using Wino.Core.Domain.Exceptions;
 using Wino.Core.Domain.Extensions;
 using Wino.Core.Domain.Interfaces;
+using Wino.Core.Domain.Models.Platform;
 using Wino.Core.Domain.Models.Settings;
 using Wino.Core.Domain.Models;
 using Wino.Core.Domain.Models.Accounts;
@@ -95,6 +96,9 @@ public partial class MailAppShellViewModel : MailBaseViewModel,
     public WinoApplicationMode Mode => WinoApplicationMode.Mail;
     public IMenuItem CreatePrimaryMenuItem => CreateMailMenuItem;
 
+    private readonly MailWindowActivity _windowActivity;
+    private int _deferredUnread;
+    private int _deferredProgress;
     private readonly IFolderService _folderService;
     private readonly IUnreadBadgeService _unreadBadgeService;
     private readonly IMailCategoryService _mailCategoryService;
@@ -163,8 +167,10 @@ public partial class MailAppShellViewModel : MailBaseViewModel,
                              IMailTransferService mailTransferService,
                              ISharedMailboxService sharedMailboxService,
                              IVirtualFolderService virtualFolderService,
-                             IMailSnoozeService snoozeService = null) : base(messenger)
+                             IMailSnoozeService snoozeService = null,
+                             MailWindowActivity windowActivity = null) : base(messenger)
     {
+        _windowActivity = windowActivity;
         _sharedMailboxService = sharedMailboxService;
         _virtualFolderService = virtualFolderService;
         _snoozeService = snoozeService;
@@ -545,11 +551,16 @@ public partial class MailAppShellViewModel : MailBaseViewModel,
 
     private async Task ForceAllAccountSynchronizationsAsync()
     {
-        // Run Inbox synchronization for all accounts on startup.
+        // Personal build: the runtime already catches up INBOX. Only bootstrap missing folders
+        // when restoring a shell, otherwise each tray open triggers another all-folder scan.
         var accounts = await GetMailEnabledAccountsAsync();
 
         foreach (var account in accounts)
         {
+            if (PlatformCapabilities.MailOnly &&
+                await _folderService.GetSpecialFolderByAccountIdAsync(account.Id, SpecialFolderType.Inbox) is { LastSynchronizedDate: not null })
+                continue;
+
             var options = new MailSynchronizationOptions()
             {
                 AccountId = account.Id,
@@ -1191,7 +1202,7 @@ public partial class MailAppShellViewModel : MailBaseViewModel,
             Type = MailSynchronizationType.FullFolders
         }));
 
-        if (account.IsCalendarAccessGranted)
+        if (!PlatformCapabilities.MailOnly && account.IsCalendarAccessGranted)
         {
             Messenger.Send(new NewCalendarSynchronizationRequested(new CalendarSynchronizationOptions
             {
@@ -2312,8 +2323,42 @@ public partial class MailAppShellViewModel : MailBaseViewModel,
         }
     }
 
+    // Personal build: shell counters can wait. The tray, toast dispatcher and live mail collection cannot.
+    private bool DeferUntilActive(ref int pending)
+    {
+        if (_windowActivity is not { IsActive: false })
+            return false;
+
+        Interlocked.Exchange(ref pending, 1);
+        // Activation may have raced the flag. Whichever side consumes it owns the refresh.
+        return !_windowActivity.IsActive || Interlocked.Exchange(ref pending, 0) == 0;
+    }
+
+    private async void WindowActivityChanged()
+    {
+        if (!_windowActivity.IsActive)
+            return;
+
+        try
+        {
+            if (Interlocked.Exchange(ref _deferredProgress, 0) != 0)
+                await RefreshAccountSynchronizationProgressAsync();
+            if (Interlocked.Exchange(ref _deferredUnread, 0) != 0)
+                await UpdateUnreadItemCountAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Could not refresh the mail sidebar after activation.");
+        }
+    }
+
     public async void Receive(RefreshUnreadCountsMessage message)
-        => await UpdateUnreadItemCountAsync();
+    {
+        if (DeferUntilActive(ref _deferredUnread))
+            await _notificationBuilder.UpdateTaskbarIconBadgeAsync();
+        else
+            await UpdateUnreadItemCountAsync();
+    }
 
     public async void Receive(AccountsMenuRefreshRequested message)
     {
@@ -2416,7 +2461,7 @@ public partial class MailAppShellViewModel : MailBaseViewModel,
     public async void Receive(AccountSynchronizationProgressUpdatedMessage message)
     {
         var progress = message.Progress;
-        if (progress.Category != SynchronizationProgressCategory.Mail)
+        if (progress.Category != SynchronizationProgressCategory.Mail || DeferUntilActive(ref _deferredProgress))
             return;
 
         await ExecuteUIThread(() =>
@@ -2473,6 +2518,8 @@ public partial class MailAppShellViewModel : MailBaseViewModel,
     protected override void RegisterRecipients()
     {
         base.RegisterRecipients();
+        if (_windowActivity != null)
+            _windowActivity.Changed += WindowActivityChanged;
 
         Messenger.Register<AccountRemovedMessage>(this);
         Messenger.Register<AccountMenuItemExtended>(this);
@@ -2496,6 +2543,8 @@ public partial class MailAppShellViewModel : MailBaseViewModel,
     protected override void UnregisterRecipients()
     {
         base.UnregisterRecipients();
+        if (_windowActivity != null)
+            _windowActivity.Changed -= WindowActivityChanged;
 
         Messenger.Unregister<AccountRemovedMessage>(this);
         Messenger.Unregister<AccountMenuItemExtended>(this);

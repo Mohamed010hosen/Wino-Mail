@@ -110,12 +110,26 @@ public partial class ImapSynchronizer : WinoSynchronizer<ImapRequest, ImapMessag
     private readonly SemaphoreSlim _idleLifecycle = new(1, 1);
     private readonly object _idleDoneLock = new();
     private CancellationTokenSource _idleDoneCancellationTokenSource;
+    private CancellationTokenSource _idleRetryDelay;
+
+    // Personal build: renew IDLE with DONE or skip an outstanding retry delay. Never start a second loop.
+    public void OnNetworkRestored()
+    {
+        lock (_idleDoneLock)
+        {
+            if (IsDisposing || _idleStopping || Account.IsNetworkAccessBlocked())
+                return;
+
+            _idleDoneCancellationTokenSource?.Cancel();
+            _idleRetryDelay?.Cancel();
+        }
+    }
     private volatile bool _idleStopping;
     private Task _idleNotificationTask;
     private bool _idleChangePending;
     private int _lastIdleInboxCount = -1;
     private DateTime _lastIdleSyncRequestUtc = DateTime.MinValue;
-    private readonly TimeSpan _idleSyncDebounceWindow = TimeSpan.FromSeconds(3);
+    private readonly TimeSpan _idleSyncDebounceWindow = TimeSpan.FromMilliseconds(500);
     private ImapIdleStatus _idleStatus = ImapIdleStatus.NeverStarted;
     private string? _idleExitReason;
     private Exception? _idleExitException;
@@ -2222,14 +2236,25 @@ IImapChangeProcessor imapChangeProcessor,
                     _logger.Information(reconnectException, "IMAP IDLE for {AccountName} is {IdleState} ({Reason}). Attempt {Attempt} in {Delay}.", Account.Name, ImapIdleState.Reconnecting, reconnectReason, reconnectAttempt, reconnectDelay);
             }
 
+            using var retry = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            lock (_idleDoneLock) _idleRetryDelay = retry;
             try
             {
-                await Task.Delay(reconnectDelay, cancellationToken).ConfigureAwait(false);
+                await Task.Delay(reconnectDelay, retry.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                // The network returned. Resume with the shortest backoff if the next attempt fails.
+                reconnectAttempt = 1;
             }
             catch (OperationCanceledException)
             {
                 SetIdleExit(_idleStopping ? IdleExitReasons.Stopping : IdleExitReasons.Cancelled);
                 break;
+            }
+            finally
+            {
+                lock (_idleDoneLock) _idleRetryDelay = null;
             }
         }
 

@@ -275,7 +275,8 @@ public sealed partial class NotificationResponseService(
     private async Task ExecuteMailActionAsync(MailOperation action, Guid mailUniqueId)
     {
         MailCopy? mailItem = await mailService.GetSingleMailItemAsync(mailUniqueId);
-        if (mailItem is null) return;
+        // Personal build: copying twice, or copying after opening, must not queue another read.
+        if (mailItem is null || (action == MailOperation.MarkAsRead && mailItem.IsRead)) return;
 
         await requestCoordinator.ExecuteMailOperationAsync(new MailOperationPreperationRequest(action, mailItem));
         await notificationBuilder.UpdateTaskbarIconBadgeAsync();
@@ -293,6 +294,9 @@ public sealed partial class NotificationResponseService(
             _logger.Information("Notification mail {Id} for action {Action} was not found.", mailUniqueId, action);
             return;
         }
+
+        if (action == MailOperation.MarkAsRead && mailItem.IsRead)
+            return;
 
         var answered = await requestCoordinator.AnswerMailOperationAsync(new MailOperationPreperationRequest(action, mailItem));
         var requests = answered is null ? null : await requestProcessor.PrepareRequestsAsync(answered);
