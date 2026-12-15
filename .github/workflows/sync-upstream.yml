@@ -35,39 +35,152 @@ jobs:
         id: merge
         run: |
           set -euo pipefail
+          summary_dir="$RUNNER_TEMP/upstream-sync"
+          mkdir -p "$summary_dir"
+          : > "$summary_dir/commits.txt"
+          : > "$summary_dir/conflicts.txt"
+
+          # Never run hooks from a checked-out or merged tree.
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git remote add upstream https://github.com/bkaankose/Wino-Mail.git
-          git fetch --no-tags upstream main
+          git -c core.hooksPath=/dev/null fetch --no-tags upstream main
 
           if git merge-base --is-ancestor upstream/main HEAD; then
             echo 'Nothing new upstream.'
+            printf 'status=nothing\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
+
+          git -c core.hooksPath=/dev/null log --no-merges --format='%h %s' HEAD..upstream/main > "$summary_dir/commits.txt" || true
 
           branch="sync/upstream-$(date -u +%Y%m%d)"
-          echo "branch=$branch" >> "$GITHUB_OUTPUT"
-          git checkout -b "$branch"
+          printf 'branch=%s\n' "$branch" >> "$GITHUB_OUTPUT"
+          git -c core.hooksPath=/dev/null checkout -b "$branch"
 
-          if ! git merge --no-edit upstream/main; then
-            git merge --abort
-            echo "conflict=true" >> "$GITHUB_OUTPUT"
+          if ! git -c core.hooksPath=/dev/null merge --no-edit upstream/main; then
+            git -c core.hooksPath=/dev/null diff --name-only --diff-filter=U | sort -u > "$summary_dir/conflicts.txt" || true
+            git -c core.hooksPath=/dev/null merge --abort
+            printf 'conflict=true\n' >> "$GITHUB_OUTPUT"
+            printf 'status=conflict\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          git push origin "$branch"
+
+          git -c core.hooksPath=/dev/null push origin "$branch"
+          printf 'status=clean\n' >> "$GITHUB_OUTPUT"
+
+      - name: Write sync summary
+        if: always()
+        env:
+          SYNC_STATUS: ${{ steps.merge.outputs.status }}
+          SYNC_BRANCH: ${{ steps.merge.outputs.branch }}
+          SYNC_OUTCOME: ${{ steps.merge.outcome }}
+        run: |
+          python3 - "$RUNNER_TEMP/upstream-sync" <<'PY'
+          from pathlib import Path
+          import os
+          import re
+          import sys
+
+          summary_dir = Path(sys.argv[1])
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "")
+          status = os.environ.get("SYNC_STATUS", "")
+          branch = os.environ.get("SYNC_BRANCH", "")
+          outcome = os.environ.get("SYNC_OUTCOME", "")
+
+
+          def read_lines(path):
+              if not path.exists():
+                  return []
+              return [line for line in path.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
+
+
+          def inline_code(value):
+              value = value.replace("\r", " ").replace("\n", " ").replace("`", "'")
+              return "`" + value + "`"
+
+
+          def fenced(lines, empty_text):
+              if not lines:
+                  return empty_text
+              shown = lines[:100]
+              text = "\n".join(shown)
+              longest_run = max((len(match.group(0)) for match in re.finditer(r"`+", text)), default=0)
+              fence = "`" * max(3, longest_run + 1)
+              omitted = "" if len(shown) == len(lines) else f"\n... and {len(lines) - len(shown)} more"
+              return fence + "text\n" + text + omitted + "\n" + fence
+
+
+          commits = read_lines(summary_dir / "commits.txt")
+          conflicts = read_lines(summary_dir / "conflicts.txt")
+
+          if outcome == "failure" and status not in ("conflict", "nothing"):
+              result = "The sync step failed before it could report a result; check the job log."
+          elif status == "nothing":
+              result = "Nothing new upstream."
+          elif status == "clean":
+              result = "Clean merge; pull request branch " + inline_code(branch) + " is ready." if branch else "Clean merge; the pull request branch is ready."
+          elif status == "conflict":
+              result = "Merge conflict: main was left untouched. Resolve the conflicts on a branch."
+          else:
+              result = "The sync step did not report a result; check the job log."
+
+          commits_block = fenced(commits, "_No new upstream commits._")
+          conflicts_block = fenced(conflicts, "_No conflicting files._")
+
+          summary = "\n".join(
+              [
+                  "## Upstream sync",
+                  "",
+                  "**Result:** " + result,
+                  "",
+                  "### New upstream commits",
+                  "",
+                  commits_block,
+                  "",
+                  "### Conflicting files",
+                  "",
+                  conflicts_block,
+                  "",
+              ]
+          )
+          if summary_path:
+              Path(summary_path).parent.mkdir(parents=True, exist_ok=True)
+              with open(summary_path, "a", encoding="utf-8") as handle:
+                  handle.write(summary)
+
+          issue = (
+              "The scheduled upstream sync could not merge bkaankose/Wino-Mail into main because both sides changed the same lines. "
+              "The workflow left main untouched.\n\n"
+              "### New upstream commits\n\n"
+              + commits_block
+              + "\n\n### Conflicting files\n\n"
+              + conflicts_block
+              + "\n\nMerge upstream/main by hand on a branch, resolve the conflicts, and open a pull request."
+          )
+          summary_dir.mkdir(parents=True, exist_ok=True)
+          (summary_dir / "issue.md").write_text(issue, encoding="utf-8")
+          PY
 
       - name: Open the pull request
         if: steps.merge.outputs.branch != '' && steps.merge.outputs.conflict != 'true'
+        env:
+          SYNC_BRANCH: ${{ steps.merge.outputs.branch }}
         run: |
           set -euo pipefail
-          branch='${{ steps.merge.outputs.branch }}'
           body='Merges the latest commit from bkaankose/Wino-Mail. The personal build changes sit on top of it, so read the checks and test the installer before merging: upstream changes to the reader, the AI provider settings or the package manifest need a hand fix.'
-          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" --title "Upstream sync $(date -u +%Y-%m-%d)" --body "$body"
+          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$SYNC_BRANCH" --title "Upstream sync $(date -u +%Y-%m-%d)" --body "$body"
 
       # A conflict cannot be resolved automatically: upstream and this fork changed the same
-      # lines, and the scheduled run leaves main untouched.
+      # lines, and the scheduled run leaves main untouched. The job summary always lists the
+      # conflicting files; an issue is opened only when the repository has Issues enabled.
       - name: Report a conflicting sync
         if: steps.merge.outputs.conflict == 'true'
         run: |
           set -euo pipefail
-          gh issue create --repo "$GITHUB_REPOSITORY" --title "Upstream sync needs a manual merge ($(date -u +%Y-%m-%d))" --body "The scheduled upstream sync could not merge bkaankose/Wino-Mail into main because both sides changed the same lines. Merge upstream/main by hand on a branch, resolve the conflicts, and open a pull request."
+          issues_enabled="$(gh api "repos/${GITHUB_REPOSITORY}" --jq '.has_issues' 2>/dev/null || true)"
+          if [ "$issues_enabled" != "true" ]; then
+            echo 'Issues are disabled for this repository; the conflict details are in the job summary.'
+            exit 0
+          fi
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "Upstream sync needs a manual merge ($(date -u +%Y-%m-%d))" --body-file "$RUNNER_TEMP/upstream-sync/issue.md"

@@ -285,6 +285,12 @@ Last checked against `main` at `abf1ae3c7` (version 2.2.17). Anything marked `(u
   - Folder color: on Windows, macOS and Linux the "Folder color" button on a folder in "Customize folder list", on iPhone and iPad press and hold a folder in "Folder list" > "Folder color", on Android the palette button on a folder in "Customize folder list". It opens a grid of colors with "Reset" and "Cancel"; the color is kept on this device and drawn behind the folder name in that list and in the folder list (sidebar, Mailboxes drawer, navigation drawer or folder pane). Gmail labels and shared mailbox levels can't get one; Gmail labels keep the colors set on the server.
 - **Code:** `src/Wino.Mail.WinUI/Views/Account/FolderCustomizationPage.xaml`, `src/Wino.Mail.WinUI/Views/Account/AccountMailSettingsPage.xaml`
 
+### Folders to synchronize
+- **What:** "Folders to synchronize" chooses "Only system folders" or "All folders" for an account, and folders the server creates later follow it. Changing it resets the "Synchronize" choices of the account's own folders; containers, shared mailboxes and shared IMAP folders keep theirs.
+- **Where:** Windows: (account) > Mail > "Folders and organization" > "Folder Configuration". Not on macOS, iPhone, iPad, Android or Linux yet.
+- **Needs:** Not for POP3, which only downloads the Inbox. Until it is changed, IMAP accounts use "Only system folders" and Outlook, Gmail and Exchange accounts "All folders". On IMAP, background IDLE checks only the Inbox.
+- **Code:** `src/Wino.Core.Domain/Extensions/FolderSynchronizationModeExtensions.cs`, `FolderService.InsertFolderAsync` and `ApplyFolderSynchronizationModeAsync` in `src/Wino.Services/FolderService.cs`, `src/Wino.Mail.ViewModels/AccountSettings/AccountMailSettingsPageViewModel.cs`, `src/Wino.Mail.WinUI/Views/Account/AccountMailSettingsPage.xaml`
+
 ### Virtual folders
 - **What:** A virtual folder shows mail from the folders you choose that matches your conditions. Nothing is moved or copied, and nothing changes on the server. Every platform.
   - Sources: "All accounts" or chosen accounts (a wrapping set of account tiles with avatar, name and address, "All accounts" first), and the Inbox, Sent, Archive, "All folders", "Folders named…" (exact name, upper and lower case ignored, optionally with subfolders; a "?" button lists the folders found) or "Pick folders…". "Include Junk, Deleted and Drafts" is off by default.
@@ -308,6 +314,7 @@ Last checked against `main` at `abf1ae3c7` (version 2.2.17). Anything marked `(u
 - **What:** The list of conversations in a folder. You can:
   - Select several ("Select Multiple", "Select all messages").
   - Use "Filter messages" and "Undo".
+  - Sort "by date", "by name" or "flagged first". "flagged first" shows flagged conversations in a "Flagged" group under the pinned ones, then the rest by date; flagging or unflagging a message moves it. The "Flagged" filter still shows only flagged mail.
   - Drag messages onto folders (Windows, macOS, Linux).
   - Resize the list (Windows: "Resize message list").
   - Open the date jump list (Windows).
@@ -435,7 +442,7 @@ Last checked against `main` at `abf1ae3c7` (version 2.2.17). Anything marked `(u
 ### Reading pane and reader
 - **What:** Shows the open message. It includes:
   - Sender and recipients ("You" for mail sent to any of your aliases). Clicking a name opens the person hub (see "Person hub").
-  - Attachments, with "Show all attachments" and "Save all attachments". Forwarded messages show as `.eml` attachments; images used inside the message do not.
+  - Attachments, with "Show all attachments" and "Save all attachments". Forwarded messages show as `.eml` attachments; images used inside the message do not. On Windows, "Save" and "Save all attachments" ask for a folder or use the folder set in "Save attachments to"; the attachment menu then also has "Save as…" for another folder, and the saved info bar has "Open folder".
   - "Unsubscribe".
   - A Junk banner ("This message is in Junk.").
   - Light or dark message view ("Dark" / "Light").
@@ -526,12 +533,19 @@ Last checked against `main` at `abf1ae3c7` (version 2.2.17). Anything marked `(u
 - **Needs:** Nothing.
 - **Code:** `src/Wino.Mail.WinUI/Views/Settings/ReadComposePanePage.xaml`, `src/Wino.Mail.WinUI/Views/Mail/MailRenderingPage.xaml`
 
+### AI details: codes, dates and names
+- **What:** On Windows, the reader shows an on-demand "Codes, dates and names" card when a custom AI provider is configured. "Find with AI" sends the active message to that configured provider only when clicked; the result lists codes (with the same Copy code and mark-as-read action as the local detector), dates and names. Items the provider cannot quote from the message are discarded, and the local code detector is kept as a fallback.
+- **Where:** Windows: the reader's "Codes, dates and names" card, above the message body. Hidden when no custom AI provider is configured.
+- **Needs:** A configured ChatGPT or OpenAI-compatible provider in Settings > Wino Intelligence. Never runs automatically, continuously or in the background; the fast local header, notification and hover code actions are unchanged.
+- **Code:** `src/Wino.Services/MailAiDetailsExtractor.cs`, `WinoIntelligenceCoordinator.FindDetailsAsync`, `WinoIntelligenceHeaderPresenter.RequestAiDetailsAsync`, `src/Wino.Mail.WinUI/Views/Mail/MailRenderingPage.xaml`
+
 ### Rendering settings
 - **What:** These are all on the Rendering page:
   - "Default font", "Font Family" and "Font Size".
   - "Dark mode for messages", with "How messages are darkened": "Adapt colors (recommended)" or "Invert everything".
   - "Hide earlier messages in replies" and "Fold each earlier message separately".
-  - Under "Writing": "Font for new messages", "Reply style", "Composer spellchecker", "Auto-correct", "Spellchecking language", "Suggest contacts when I type @" with "Add contact to", and "Keep formatting when pasting".
+  - Windows: "Save attachments to" (under Reading): "Ask every time" or "This folder" with "Browse". The folder is kept on this device only.
+  - Under "Writing": "Font for new messages", "Reply style", "Composer spellchecker", "Auto-correct", "Suggest contacts when I type @" with "Add contact to", and "Keep formatting when pasting". On Windows, "Spellchecking languages" is a drop-down with a check box per installed language; the composer checks every checked language, and auto-correct uses the first checked language.
   - "Check before sending".
 - **Where:**
   - All platforms: Settings > Mail > Rendering.
@@ -570,6 +584,18 @@ Last checked against `main` at `abf1ae3c7` (version 2.2.17). Anything marked `(u
 - **Where:** All platforms: "New Mail" (Windows navigation pane, Mac File menu Cmd+N, the mobile floating button), or Reply / Forward.
 - **Needs:** Nothing.
 - **Code:** `src/Wino.Mail.WinUI/Views/Mail/ComposePage.xaml`, `src/Wino.Mail.ViewModels/ComposePageViewModel.cs`, `src/Wino.Mail.Linux/Views/Mail/Compose/`
+
+### Text direction
+- **What:** Write a paragraph left to right or right to left. On Windows, two toggle buttons, "Left-to-right text" and "Right-to-left text", set the direction of the selected paragraphs; the button matching the caret paragraph is checked. The direction goes out with the message. Replies and forwards keep their header block left to right but give the quoted message and translated attribution automatic direction.
+- **Where:** Windows: the composer's Format tab, after the alignment buttons. Ctrl+Left Shift makes the paragraph left to right, Ctrl+Right Shift right to left.
+- **Needs:** The native mail renderer (Tuval) with paragraph direction support.
+- **Code:** `controls/Wino.Editor.Abstractions/EditorCommanding.cs`, `src/Wino.Mail.Rendering/EngineMailEditorSession.Commands.cs`, `src/Wino.Mail.WinUI/Controls/EditorTabbedCommandBarControl.xaml`, `src/Wino.Services/MailService.cs`
+
+### Drag recipients between fields
+- **What:** On Windows, drag a recipient from "To", "Cc" or "Bcc" to another field to move it; hold Ctrl while dropping to copy it. Dropping inside the same field reorders it. A field that already has the address does not get it twice. Text dropped from another app (for example "Name <address>", several separated by commas, semicolons or lines) becomes recipients.
+- **Where:** Windows: drag a recipient token in the composer; the drop target is highlighted with "Move here", "Copy here" or "Add as recipient".
+- **Needs:** Nothing.
+- **Code:** `src/Wino.Mail.ViewModels/ComposePageViewModel.RecipientDrag.cs`, `src/Wino.Mail.WinUI/Views/Mail/ComposePage.RecipientDrag.cs`
 
 ### Draft upload retry
 - **What:** If a draft can't reach the server, it stays local with "Draft upload failed". Use "Retry upload" or "Send to server".
