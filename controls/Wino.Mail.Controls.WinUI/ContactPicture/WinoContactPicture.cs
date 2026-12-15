@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Graphics.Imaging;
 using Wino.Mail.Controls.Core;
 
 namespace Wino.Mail.Controls.ContactPicture;
@@ -225,7 +226,8 @@ public sealed partial class WinoContactPicture : PersonPicture
             _normalizedAddress,
             _localImagePath,
             IsGravatarEnabled,
-            IsFaviconEnabled);
+            IsFaviconEnabled,
+            (uint)Math.Ceiling(ContactThumbnailLoader.AvatarPixelSize * Math.Max(1d, XamlRoot?.RasterizationScale ?? 1d)));
 
         _loadCancellation = new CancellationTokenSource();
         _ = LoadAsync(request, _loadCancellation.Token);
@@ -252,9 +254,10 @@ public sealed partial class WinoContactPicture : PersonPicture
             if (imagePath is null) return;
 
             var bytes = await File.ReadAllBytesAsync(imagePath, cancellationToken).ConfigureAwait(false);
+            var bitmap = await DecodeAsync(bytes, request.DecodePixelSize).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
 
-            DispatcherQueue.TryEnqueue(() => ApplyImage(request, bytes, cancellationToken));
+            DispatcherQueue.TryEnqueue(() => _ = ApplyImageAsync(request, bitmap, cancellationToken));
         }
         catch (OperationCanceledException)
         {
@@ -266,34 +269,54 @@ public sealed partial class WinoContactPicture : PersonPicture
         }
     }
 
-    private void ApplyImage(LoadRequest request, byte[] bytes, CancellationToken cancellationToken)
+    private static async Task<SoftwareBitmap> DecodeAsync(byte[] bytes, uint targetSize)
     {
-        // Both guards run on the UI thread, the only thread mutating this state:
-        // a stale chain from a recycled identity fails one of the two checks.
-        if (cancellationToken.IsCancellationRequested) return;
-        if (!string.Equals(request.IdentityKey, _identityKey, StringComparison.Ordinal)) return;
+        using var stream = new MemoryStream(bytes);
+        var decoder = await BitmapDecoder.CreateAsync(stream.AsRandomAccessStream());
 
+        var width = decoder.OrientedPixelWidth;
+        var height = decoder.OrientedPixelHeight;
+        var transform = new BitmapTransform { InterpolationMode = BitmapInterpolationMode.Fant };
+        var shortSide = Math.Min(width, height);
+        if (shortSide > targetSize && shortSide > 0)
+        {
+            var scale = (double)targetSize / shortSide;
+            transform.ScaledWidth = Math.Max(1u, (uint)Math.Round(width * scale));
+            transform.ScaledHeight = Math.Max(1u, (uint)Math.Round(height * scale));
+        }
+
+        return await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, transform,
+            ExifOrientationMode.RespectExifOrientation, ColorManagementMode.DoNotColorManage);
+    }
+
+    private async Task ApplyImageAsync(LoadRequest request, SoftwareBitmap bitmap, CancellationToken cancellationToken)
+    {
         try
         {
-            var bitmap = new BitmapImage
-            {
-                DecodePixelType = DecodePixelType.Logical,
-                DecodePixelWidth = ContactThumbnailLoader.AvatarPixelSize,
-                DecodePixelHeight = ContactThumbnailLoader.AvatarPixelSize,
-            };
+            // The initials stay until the picture is fully decoded and uploaded, so the circle never shows empty.
+            // The bitmap is not disposed here: the image source may still read it after SetBitmapAsync returns.
+            var source = new SoftwareBitmapSource();
+            await source.SetBitmapAsync(bitmap);
 
-            using var stream = new MemoryStream(bytes);
-            bitmap.SetSource(stream.AsRandomAccessStream());
+            // Both guards run on the UI thread, the only thread mutating this state:
+            // a stale chain from a recycled identity fails one of the two checks.
+            if (cancellationToken.IsCancellationRequested) return;
+            if (!string.Equals(request.IdentityKey, _identityKey, StringComparison.Ordinal)) return;
 
-            Initials = string.Empty;
-            Background = new SolidColorBrush(Colors.Transparent);
-            ProfilePicture = bitmap;
+            ShowPicture(source);
             _appliedImageKey = request.IdentityKey;
         }
         catch
         {
             // Undecodable cache payload; initials placeholder remains.
         }
+    }
+
+    private void ShowPicture(ImageSource source)
+    {
+        Initials = string.Empty;
+        Background = new SolidColorBrush(Colors.Transparent);
+        ProfilePicture = source;
     }
 
     /// <summary>
@@ -305,5 +328,6 @@ public sealed partial class WinoContactPicture : PersonPicture
         string? Address,
         string? LocalImagePath,
         bool IsGravatarEnabled,
-        bool IsFaviconEnabled);
+        bool IsFaviconEnabled,
+        uint DecodePixelSize);
 }
