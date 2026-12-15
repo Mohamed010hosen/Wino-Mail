@@ -103,7 +103,15 @@ jobs:
           def fenced(lines, empty_text):
               if not lines:
                   return empty_text
-              shown = lines[:100]
+              # Include a busy week in full when it fits, leaving room for both sections in the issue.
+              shown = []
+              remaining = 24_000
+              for line in lines:
+                  entry = line if len(line) <= 512 else line[:509] + "..."
+                  if len(entry) + 1 > remaining:
+                      break
+                  shown.append(entry)
+                  remaining -= len(entry) + 1
               text = "\n".join(shown)
               longest_run = max((len(match.group(0)) for match in re.finditer(r"`+", text)), default=0)
               fence = "`" * max(3, longest_run + 1)
@@ -134,11 +142,11 @@ jobs:
                   "",
                   "**Result:** " + result,
                   "",
-                  "### New upstream commits",
+                  f"### Upstream commits outside main ({len(commits)}, excluding merges)",
                   "",
                   commits_block,
                   "",
-                  "### Conflicting files",
+                  f"### Conflicting files ({len(conflicts)})",
                   "",
                   conflicts_block,
                   "",
@@ -152,9 +160,9 @@ jobs:
           issue = (
               "The scheduled upstream sync could not merge bkaankose/Wino-Mail into main because both sides changed the same lines. "
               "The workflow left main untouched.\n\n"
-              "### New upstream commits\n\n"
+              f"### Upstream commits outside main ({len(commits)}, excluding merges)\n\n"
               + commits_block
-              + "\n\n### Conflicting files\n\n"
+              + f"\n\n### Conflicting files ({len(conflicts)})\n\n"
               + conflicts_block
               + "\n\nMerge upstream/main by hand on a branch, resolve the conflicts, and open a pull request."
           )
