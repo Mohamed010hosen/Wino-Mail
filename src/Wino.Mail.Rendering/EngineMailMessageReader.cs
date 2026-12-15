@@ -163,8 +163,8 @@ public sealed partial class EngineMailMessageReader : IMailMessageReader, IMailM
         var options = request.Options;
 
         Attach();
+        PrepareDateAnalysis(options);
         _presentation.Insights = ToInsightKinds(options);
-        _presentation.Languages = DateLanguages;
         _presentation.ApplyTo(_view);
         BeginTrackerReport();
         WatchInsights();
