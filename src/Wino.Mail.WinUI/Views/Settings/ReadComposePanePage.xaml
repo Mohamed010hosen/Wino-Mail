@@ -5,9 +5,9 @@
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
     xmlns:coreControls="using:Wino.Mail.WinUI.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:data="using:Wino.Mail.ViewModels.Data"
     xmlns:domain="using:Wino.Core.Domain"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    xmlns:translations="using:Wino.Core.Domain.Models.Translations"
     xmlns:viewsAbstract="using:Wino.Mail.WinUI.Views.Abstract"
     mc:Ignorable="d">
     <StackPanel Spacing="3">
@@ -305,19 +305,36 @@
                 </controls:SettingsCard>
                 <controls:SettingsCard
                     AutomationProperties.AutomationId="RenderingSpellCheckLanguageCard"
-                    Header="{x:Bind domain:Translator.SettingsComposerSpellCheckLanguage_Title, Mode=OneTime}"
+                    Description="{x:Bind domain:Translator.SettingsComposerSpellCheckLanguages_Description, Mode=OneTime}"
+                    Header="{x:Bind domain:Translator.SettingsComposerSpellCheckLanguages_Title, Mode=OneTime}"
                     IsEnabled="{x:Bind SpellCheckToggle.IsOn, Mode=OneWay}">
-                    <ComboBox
-                        AutomationProperties.AutomationId="RenderingSpellCheckLanguageComboBox"
-                        AutomationProperties.Name="{x:Bind domain:Translator.SettingsComposerSpellCheckLanguage_Title, Mode=OneTime}"
-                        ItemsSource="{x:Bind ViewModel.AvailableSpellCheckLanguages}"
-                        SelectedItem="{x:Bind ViewModel.CurrentSpellCheckLanguage, Mode=TwoWay}">
-                        <ComboBox.ItemTemplate>
-                            <DataTemplate x:DataType="translations:AppLanguageModel">
-                                <TextBlock Text="{x:Bind DisplayName}" />
-                            </DataTemplate>
-                        </ComboBox.ItemTemplate>
-                    </ComboBox>
+                    <DropDownButton
+                        MinWidth="200"
+                        MaxWidth="320"
+                        HorizontalContentAlignment="Left"
+                        AutomationProperties.AutomationId="RenderingSpellCheckLanguageDropDown"
+                        AutomationProperties.Name="{x:Bind domain:Translator.SettingsComposerSpellCheckLanguages_Title, Mode=OneTime}">
+                        <TextBlock Text="{x:Bind ViewModel.SpellCheckLanguagesSummary, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
+                        <DropDownButton.Flyout>
+                            <Flyout Placement="BottomEdgeAlignedRight">
+                                <ScrollViewer MaxHeight="360">
+                                    <ItemsRepeater AutomationProperties.AutomationId="RenderingSpellCheckLanguageList" ItemsSource="{x:Bind ViewModel.SpellCheckLanguageChoices}">
+                                        <ItemsRepeater.Layout>
+                                            <StackLayout Spacing="2" />
+                                        </ItemsRepeater.Layout>
+                                        <ItemsRepeater.ItemTemplate>
+                                            <DataTemplate x:DataType="data:SpellCheckLanguageChoice">
+                                                <CheckBox
+                                                    AutomationProperties.AutomationId="{x:Bind Code}"
+                                                    Content="{x:Bind DisplayName}"
+                                                    IsChecked="{x:Bind IsSelected, Mode=TwoWay}" />
+                                            </DataTemplate>
+                                        </ItemsRepeater.ItemTemplate>
+                                    </ItemsRepeater>
+                                </ScrollViewer>
+                            </Flyout>
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
                 </controls:SettingsCard>
             </controls:SettingsExpander.Items>
         </controls:SettingsExpander>
