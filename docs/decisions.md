@@ -30,6 +30,7 @@ Decisions the owner has made that the code alone does not show. They bind every 
 
 ## Ways of working
 
+- **Personal Windows fork (15 Dec 2026).** Follow the [personal fork workflow](../memory.md#personal-fork-workflow). Build and fix each change on its own PR branch. Merge into the fork's `main` after checks pass and Mohamed confirms the latest build works on his PC.
 - **Plan first (Oct 2026).** Large changes start with a plan the owner reviews. Verify provider facts against the provider's documentation before promising behavior, and keep implementations lean.
 - **Implement, then test once (17 Nov 2026).** In a run of several packages, implement every package with only a compile check, then test everything once at the end.
 - **One integration branch (Nov 2026).** Fixes made in parallel worktrees merge into one integration branch, which is UI-tested once, on Windows in Windows Sandbox.
