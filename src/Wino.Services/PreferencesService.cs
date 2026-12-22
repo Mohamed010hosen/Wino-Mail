@@ -165,6 +165,18 @@ public partial class PreferencesService(IConfigurationService configurationServi
         set => SetPropertyAndSave(nameof(MailItemDisplayMode), value);
     }
 
+    public SortingOptionType MailListSortingOption
+    {
+        get => GetDefinedEnum(nameof(MailListSortingOption), SortingOptionType.ReceiveDate);
+        set => SetPropertyAndSave(nameof(MailListSortingOption), GetDefinedValue(value, SortingOptionType.ReceiveDate));
+    }
+
+    public int UiScalePercent
+    {
+        get => Math.Clamp(_configurationService.Get(nameof(UiScalePercent), 100), 80, 150);
+        set => SetPropertyAndSave(nameof(UiScalePercent), Math.Clamp(value, 80, 150));
+    }
+
     public bool IsMailItemDisplayModeChosen => _configurationService.Contains(nameof(MailItemDisplayMode));
 
     public bool IsCompactAccountMenuItemEnabled
@@ -656,6 +668,60 @@ public partial class PreferencesService(IConfigurationService configurationServi
     {
         var codes = SpellCheckLanguageCodes.Split(value);
         return codes.Length > 0 ? SpellCheckLanguageCodes.Join(codes) : TranslationService.DefaultLanguageCode;
+    }
+
+    public bool IsAccessibilityStartInListEnabled
+    {
+        get => _configurationService.Get(nameof(IsAccessibilityStartInListEnabled), false);
+        set => SetPropertyAndSave(nameof(IsAccessibilityStartInListEnabled), value);
+    }
+
+    public bool IsAccessibilityFocusListAfterFolderEnabled
+    {
+        get => _configurationService.Get(nameof(IsAccessibilityFocusListAfterFolderEnabled), false);
+        set => SetPropertyAndSave(nameof(IsAccessibilityFocusListAfterFolderEnabled), value);
+    }
+
+    public bool IsAccessibilityKeepFocusAfterRemovalEnabled
+    {
+        get => _configurationService.Get(nameof(IsAccessibilityKeepFocusAfterRemovalEnabled), false);
+        set => SetPropertyAndSave(nameof(IsAccessibilityKeepFocusAfterRemovalEnabled), value);
+    }
+
+    public bool IsAccessibilityPaneKeysEnabled
+    {
+        get => _configurationService.Get(nameof(IsAccessibilityPaneKeysEnabled), false);
+        set => SetPropertyAndSave(nameof(IsAccessibilityPaneKeysEnabled), value);
+    }
+
+    public bool IsAccessibilityAnnounceResultsEnabled
+    {
+        get => _configurationService.Get(nameof(IsAccessibilityAnnounceResultsEnabled), false);
+        set => SetPropertyAndSave(nameof(IsAccessibilityAnnounceResultsEnabled), value);
+    }
+
+    public MailListArrowKeyBehavior AccessibilityMailListArrowKeyBehavior
+    {
+        get => GetDefinedEnum(nameof(AccessibilityMailListArrowKeyBehavior), MailListArrowKeyBehavior.OpenMessage);
+        set => SetPropertyAndSave(nameof(AccessibilityMailListArrowKeyBehavior), value);
+    }
+
+    public bool IsAccessibilityEnterOpensMessageTextEnabled
+    {
+        get => _configurationService.Get(nameof(IsAccessibilityEnterOpensMessageTextEnabled), false);
+        set => SetPropertyAndSave(nameof(IsAccessibilityEnterOpensMessageTextEnabled), value);
+    }
+
+    public bool IsAccessibilityFewerReaderTabStopsEnabled
+    {
+        get => _configurationService.Get(nameof(IsAccessibilityFewerReaderTabStopsEnabled), false);
+        set => SetPropertyAndSave(nameof(IsAccessibilityFewerReaderTabStopsEnabled), value);
+    }
+
+    public bool IsAccessibilityModeOfferAnswered
+    {
+        get => _configurationService.Get(nameof(IsAccessibilityModeOfferAnswered), false);
+        set => SetPropertyAndSave(nameof(IsAccessibilityModeOfferAnswered), value);
     }
 
     public bool IsNavigationPaneOpened

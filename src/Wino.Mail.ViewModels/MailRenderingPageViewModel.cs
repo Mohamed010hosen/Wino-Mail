@@ -193,6 +193,7 @@ public partial class MailRenderingPageViewModel : MailBaseViewModel,
     public IPlatformCapabilities PlatformCapabilities { get; }
     public Guid? CurrentMailAccountId => initializedMailItemViewModel?.MailCopy.AssignedAccount?.Id;
     public Guid? CurrentMailFileId => initializedMailItemViewModel?.MailCopy.FileId;
+    public Guid? CurrentMailUniqueId => initializedMailItemViewModel?.MailCopy.UniqueId;
 
     /// <summary>
     /// Opens a link from the message in the browser chosen for its account, after removing tracking
@@ -941,11 +942,17 @@ public partial class MailRenderingPageViewModel : MailBaseViewModel,
         var messageRenderVersion = Interlocked.Increment(ref _messageRenderVersion);
         var (readerParts, isIndexed) = await GetReaderAttachmentPartsAsync(mailCopy, message, cancellationToken);
         var indexedMailItem = initializedMailItemViewModel;
+        var toDisplay = MailRecipientDisplay.ShowsRecipients(mailCopy)
+            ? MailRecipientDisplay.Format(message.To?.Mailboxes.Select(mailbox => ((string)mailbox.Name, (string)mailbox.Address)))
+            : null;
 
         await ExecuteUIThread(() =>
         {
             if (isIndexed)
                 indexedMailItem?.ApplyIndexedAttachmentCount(readerParts.Parts.Count(static part => !part.IsInline));
+
+            if (toDisplay != null)
+                indexedMailItem?.ApplyToDisplay(toDisplay);
 
             // A message reader returns the attachments later, and ApplyRenderModel swaps them in with the
             // body, so the previous message's stay on screen until then instead of blinking out.
