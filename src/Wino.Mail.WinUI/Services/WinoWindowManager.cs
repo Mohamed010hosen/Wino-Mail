@@ -245,6 +245,7 @@ public partial class WinoWindowManager : IWinoWindowManager
             LeaveBackgroundResourceSavingMode();
         else
             EnterBackgroundResourceSavingMode();
+        UiScale.UiScaleController.RegisterWindow(window, key.Kind);
     }
 
     private void WindowActivated(object sender, WindowActivatedEventArgs args)

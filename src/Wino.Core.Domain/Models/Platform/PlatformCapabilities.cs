@@ -39,4 +39,6 @@ public sealed record PlatformCapabilities(
     bool VirtualFolders = false,
     bool VirtualFolderBlockSeparatorItem = false,
     bool LocalSearch = false,
-    bool MailOnly = false) : IPlatformCapabilities;
+    bool MailOnly = false,
+    bool SingleLineMailList = false,
+    bool AccessibilityMode = false) : IPlatformCapabilities;

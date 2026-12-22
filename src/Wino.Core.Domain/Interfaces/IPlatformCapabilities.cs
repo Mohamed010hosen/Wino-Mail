@@ -114,4 +114,15 @@ public interface IPlatformCapabilities
 
     // Personal build: local search can stay available without unattended downloads or other app modes.
     bool MailOnly => false;
+    /// <summary>
+    /// The head draws a single-line mail row (sender, subject and date on one line), so the mail spacing setting offers
+    /// it. A head turns it on once it has the row.
+    /// </summary>
+    bool SingleLineMailList => false;
+
+    /// <summary>
+    /// The head has the Accessibility settings page and implements its options. Elsewhere every option is off, whatever
+    /// the preferences say.
+    /// </summary>
+    bool AccessibilityMode => false;
 }

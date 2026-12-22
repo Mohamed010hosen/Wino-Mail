@@ -274,6 +274,7 @@
         </StackPanel>
 
         <Border
+            x:Name="ComposeHeaderPane"
             Grid.Row="1"
             Background="{ThemeResource WinoContentZoneBackgroud}"
             BorderBrush="{StaticResource CardStrokeColorDefaultBrush}"
@@ -410,6 +411,8 @@
                                     Height="32"
                                     Margin="4,0,8,0"
                                     VerticalAlignment="Center"
+                                    winuiHelpers:ShortcutToolTip.Action="Send"
+                                    winuiHelpers:ShortcutToolTip.Label="{x:Bind domain:Translator.Buttons_Send, Mode=OneTime}"
                                     AutomationProperties.AutomationId="ComposePageAppBarButton4"
                                     AutomationProperties.Name="{x:Bind domain:Translator.Buttons_Send, Mode=OneTime}"
                                     Command="{x:Bind ViewModel.SendCommand}">
@@ -802,6 +805,7 @@
                         <coreControls:RecipientTokenBox
                             x:Name="ToBox"
                             Grid.Column="0"
+                            MaxHeight="{StaticResource ComposeRecipientBoxMaxHeight}"
                             VerticalAlignment="Center"
                             AllowDrop="True"
                             AutomationProperties.AutomationId="ToBox"
@@ -820,7 +824,10 @@
                             LostFocus="AddressBoxLostFocus"
                             PlaceholderText="{x:Bind domain:Translator.ComposerToPlaceholder}"
                             PreviewKeyDown="AddressBoxPreviewKeyDown"
+                            RecipientListPasted="RecipientListPasted"
                             RecipientRemoveRequested="RecipientRemoveRequested"
+                            ScrollViewer.VerticalScrollBarVisibility="Auto"
+                            ScrollViewer.VerticalScrollMode="Enabled"
                             SelectionMode="Extended"
                             SuggestedItemTemplate="{StaticResource RecipientSuggestionTemplate}"
                             Tag="ToBox"
@@ -863,6 +870,7 @@
                         x:Name="CCBox"
                         Grid.Row="2"
                         Grid.Column="1"
+                        MaxHeight="{StaticResource ComposeRecipientBoxMaxHeight}"
                         VerticalAlignment="Center"
                         AllowDrop="True"
                         AutomationProperties.AutomationId="CCBox"
@@ -880,7 +888,10 @@
                         LostFocus="AddressBoxLostFocus"
                         PlaceholderText="{x:Bind domain:Translator.ComposerToPlaceholder}"
                         PreviewKeyDown="AddressBoxPreviewKeyDown"
+                        RecipientListPasted="RecipientListPasted"
                         RecipientRemoveRequested="RecipientRemoveRequested"
+                        ScrollViewer.VerticalScrollBarVisibility="Auto"
+                        ScrollViewer.VerticalScrollMode="Enabled"
                         SelectionMode="Extended"
                         SuggestedItemTemplate="{StaticResource RecipientSuggestionTemplate}"
                         Tag="CCBox"
@@ -902,6 +913,7 @@
                         x:Name="BccBox"
                         Grid.Row="3"
                         Grid.Column="1"
+                        MaxHeight="{StaticResource ComposeRecipientBoxMaxHeight}"
                         VerticalAlignment="Center"
                         AllowDrop="True"
                         AutomationProperties.AutomationId="BccBox"
@@ -919,7 +931,10 @@
                         LostFocus="AddressBoxLostFocus"
                         PlaceholderText="{x:Bind domain:Translator.ComposerToPlaceholder}"
                         PreviewKeyDown="AddressBoxPreviewKeyDown"
+                        RecipientListPasted="RecipientListPasted"
                         RecipientRemoveRequested="RecipientRemoveRequested"
+                        ScrollViewer.VerticalScrollBarVisibility="Auto"
+                        ScrollViewer.VerticalScrollMode="Enabled"
                         SelectionMode="Extended"
                         SuggestedItemTemplate="{StaticResource RecipientSuggestionTemplate}"
                         Tag="BCCBox"
@@ -1150,6 +1165,7 @@
             </Grid>
         </Border>
         <Border
+            x:Name="ComposeEditorPane"
             Grid.Row="2"
             Background="{ThemeResource ReadingPaneBackgroundColorBrush}"
             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"

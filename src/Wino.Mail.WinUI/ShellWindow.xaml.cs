@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -22,6 +22,7 @@ using Wino.Core.Domain.Models.Intelligence;
 using Wino.Core.Domain.Models.Launch;
 using Wino.Core.Domain.Models.Navigation;
 using Wino.Mail.Controls.Core.SearchBar;
+using Wino.Mail.Controls.HotKeyInput;
 using Wino.Mail.Controls.ModeSwitcher;
 using Wino.Mail.WinUI.Activation;
 using Wino.Mail.WinUI.Extensions;
@@ -125,6 +126,7 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
 
         // Use the AppWindow.Closing event to handle the close request
         AppWindow.Closing += OnAppWindowClosing;
+        AppWindow.Changed += OnAppWindowChanged;
 
         // Register global mouse button listener for back button
         RegisterMouseBackButtonListener();
@@ -226,6 +228,8 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
     #region App lock
 
     public bool IsAppLocked => _isAppLocked;
+
+    private bool _focusListOnNextActivation;
 
     public Task RunWhenUnlockedAsync(Action continuation)
     {
@@ -503,6 +507,21 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
         args.Handled = true;
     }
 
+    // A restored window puts focus back on the element that had it after Activated is raised, so the list waits for that.
+    private async void FocusMainListAfterRestore()
+    {
+        await Task.Delay(150);
+        if (MainShellFrame.Content is WinoAppShell restoredShell)
+            restoredShell.FocusMainListForAccessibility();
+    }
+
+    // "Start in the main list" applies when the window comes back from the tray or from minimized, not on Alt+Tab.
+    private void OnAppWindowChanged(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowChangedEventArgs args)
+    {
+        if (!sender.IsVisible || sender.Presenter is Microsoft.UI.Windowing.OverlappedPresenter { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized })
+            _focusListOnNextActivation = true;
+    }
+
     /// <summary>
     /// Coming to the foreground is a moment where a stalled relay registration or socket deserves another try. The
     /// coordinator decides whether anything is stalled and throttles repeated activations.
@@ -511,6 +530,12 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
     {
         if (args.WindowActivationState == Microsoft.UI.Xaml.WindowActivationState.Deactivated)
             return;
+
+        if (_focusListOnNextActivation)
+        {
+            _focusListOnNextActivation = false;
+            _ = RunWhenUnlockedAsync(FocusMainListAfterRestore);
+        }
 
         WinoApplication.Current.Services.GetService<ISyncCoordinator>()?.RequestRelayRetry(Wino.Core.Domain.Enums.RelayRetryTrigger.Foreground);
     }
@@ -854,6 +879,7 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
         _allowClose = true;
 
         AppWindow.Closing -= OnAppWindowClosing;
+        AppWindow.Changed -= OnAppWindowChanged;
         StatePersistanceService.StatePropertyChanged -= StatePersistenceServiceChanged;
         PreferencesService.PreferenceChanged -= PreferencesServiceChanged;
         AppLockService.StateChanged -= AppLockServiceStateChanged;
@@ -973,7 +999,7 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
         ShellSynchronizationButton.IsIndeterminate = state.IsIndeterminate;
         ShellSynchronizationButton.Progress = state.ProgressPercentage;
         ShellSynchronizationButton.Description = provider.SynchronizationDescription ?? string.Empty;
-        ShellSynchronizationButton.IdleToolTip = provider.SynchronizationToolTip ?? string.Empty;
+        ShellSynchronizationButton.IdleToolTip = ShortcutToolTip.Format(provider.SynchronizationToolTip ?? string.Empty, SynchronizeShortcutText);
 
         // A running synchronization leaves the button looking enabled - the click handler
         // is what refuses to restart it - because the disabled visual state dims the glyph,
@@ -992,6 +1018,25 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
             state.IsSynchronizing
                 ? provider.SynchronizationDescription ?? string.Empty
                 : provider.SynchronizationToolTip ?? string.Empty);
+    }
+
+    private const string SynchronizeShortcutText = "F5";
+
+    [DynamicWindowsRuntimeCast(typeof(WinoHotKeyInput))]
+    private void SynchronizeAcceleratorInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        // A shortcut recorder that is listening takes the key itself.
+        if (Content?.XamlRoot is { } xamlRoot && FocusManager.GetFocusedElement(xamlRoot) is WinoHotKeyInput { IsCapturing: true })
+            return;
+
+        var provider = _activeSynchronizationProvider;
+        if (provider?.IsSynchronizationSupported != true)
+            return;
+
+        args.Handled = true;
+
+        if (provider.CanSynchronize && !provider.SynchronizationState.IsSynchronizing)
+            ShellSynchronizationButtonClicked(ShellSynchronizationButton, new RoutedEventArgs());
     }
 
     private async void ShellSynchronizationButtonClicked(object sender, RoutedEventArgs e)
@@ -1094,6 +1139,7 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
 
         Closed -= OnWindowClosed;
         AppWindow.Closing -= OnAppWindowClosing;
+        AppWindow.Changed -= OnAppWindowChanged;
         if (RelayHealth is not null)
             RelayHealth.Changed -= RelayHealthChanged;
 

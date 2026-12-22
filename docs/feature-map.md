@@ -6,6 +6,8 @@ This matrix shows which user-visible features exist on each platform. Each featu
 
 Values: `yes`, `partial`, `no`, and `?` when the guide does not confirm it (see [Unconfirmed](#unconfirmed)).
 
+The [personal Windows mail controls](feature-guide.md#personal-windows-mail-controls) cover display density, interface scale, keyboard navigation, Arabic and attachment search, and local index maintenance in this fork.
+
 ## Getting started
 
 | Feature | What it is | Windows | macOS | iPhone | iPad | Android | Linux |

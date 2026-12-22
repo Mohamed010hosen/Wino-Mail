@@ -718,6 +718,15 @@ Last checked against `main` at `abf1ae3c7` (version 2.2.17). Anything marked `(u
 - **Needs:** The account has Calendar or To Do available.
 - **Code:** `src/Wino.Services/ContextMenuItemService.cs`, `src/Wino.Mail.ViewModels/Links/ConnectedItemsCoordinator.Tasks.cs`
 
+### Personal Windows mail controls
+
+- Under Message list, choose Single line to fit more rows. Verification codes still have a copy button. Sorting applies across folders and survives a restart. Sent and Drafts show the recipients when available.
+- Press F5 to synchronize. Under General > Accessibility, adjust interface scale or enable screen reader and keyboard options.
+- Search by attachment name. Arabic search can match words with joined prefixes after the local index refreshes. Indexing pauses when the mail window is inactive.
+- Storage reports downloaded message sizes and local search status. Rebuild index reads the messages already on this device and can temporarily reduce search results. This build leaves unattended archive downloads off.
+- The composer supports pasting address lists, spreadsheets and web content. Replies to Arabic messages start right to left.
+- Implementation in src/Wino.Mail.ViewModels/StoragePageViewModel.cs, src/Wino.Mail.Search/Text/SearchText.cs and src/Wino.Mail.WinUI/Views/Settings/AccessibilityPage.xaml.
+
 ### Storage
 - **What:** "Scan local data folder", then "Delete all MIME content" or "Delete old MIME content" (older than 1 month, 3 months, 6 months or 1 year).
 - **Where:** All platforms: Settings > Mail > Storage.

@@ -846,6 +846,7 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
 
         WeakReferenceMessenger.Default.Register<ApplicationThemeChanged>(this);
         _intelligence.Attach();
+        AttachAccessibility();
     }
 
     protected override void UnregisterRecipients()
@@ -854,6 +855,7 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
 
         WeakReferenceMessenger.Default.Unregister<ApplicationThemeChanged>(this);
         _intelligence.Detach();
+        DetachAccessibility();
     }
 
     public string GetHeaderAutomationName(string? subject, DateTime creationDate, TimeFormatPreference timeFormat)
