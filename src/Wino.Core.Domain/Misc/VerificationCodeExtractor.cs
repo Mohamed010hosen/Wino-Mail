@@ -16,6 +16,10 @@ public static partial class VerificationCodeExtractor
     /// <summary>How far from the keyword a candidate token may sit and still belong to it.</summary>
     private const int ContextWindow = 80;
 
+    // Leave room for the whole token (including separators) and its boundary.
+    // Only the nearest edge of the match has to be within ContextWindow.
+    private const int ScanLength = ContextWindow + 32;
+
     // Personal build: match common Arabic and English sign-in phrases without scanning the whole body for numbers.
     [GeneratedRegex(@"\b(verification|verify|confirmation|security|one[- ]?time|access|login|log[- ]?in|sign[- ]?in|passcode|password|otp|pin|2fa|mfa|code|رمزك|رمز|الرمز|كودك|كود|الكود|التحقق|تحقق|الدخول|التأكيد|المصادقة|المرور المؤقتة|الأمان)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
@@ -32,7 +36,7 @@ public static partial class VerificationCodeExtractor
     public static string? FromHeader(string? subject, string? preview)
         => TryExtract(subject) ?? TryExtract(preview) ??
            (!string.IsNullOrWhiteSpace(subject) && !string.IsNullOrWhiteSpace(preview) && KeywordRegex().IsMatch(subject)
-                ? FirstCandidate(Window(preview, 0, Math.Min(preview.Length, ContextWindow)))
+                ? Candidate(preview, 0, last: false).Code
                 : null);
 
     /// <summary>The code, or null when the body does not state one near a code keyword.</summary>
@@ -46,11 +50,8 @@ public static partial class VerificationCodeExtractor
             // A code usually follows its keyword ("your code is 123456"), but it can precede
             // it just as often ("123456 is your verification code"), so both sides are read.
             var afterStart = keyword.Index + keyword.Length;
-            var after = Window(body, afterStart, Math.Min(ContextWindow, body.Length - afterStart));
-            var beforeStart = Math.Max(0, keyword.Index - ContextWindow);
-            var before = Window(body, beforeStart, keyword.Index - beforeStart);
-            var left = Candidate(before, last: true);
-            var right = Candidate(after, last: false);
+            var left = Candidate(body, keyword.Index, last: true);
+            var right = Candidate(body, afterStart, last: false);
             if (left.Code != null || right.Code != null)
                 return left.Distance < right.Distance ? left.Code : right.Code;
         }
@@ -58,27 +59,29 @@ public static partial class VerificationCodeExtractor
         return null;
     }
 
-    private static string Window(string body, int start, int length)
-        => length <= 0 ? string.Empty : body.Substring(start, length);
-
-    private static string? FirstCandidate(string text) => Candidate(text, last: false).Code;
-
-    private static (string? Code, int Distance) Candidate(string text, bool last)
+    private static (string? Code, int Distance) Candidate(string body, int anchor, bool last)
     {
+        var start = last ? Math.Max(0, anchor - ScanLength) : anchor;
+        var end = last ? anchor : anchor + Math.Min(ScanLength, body.Length - anchor);
+        var text = body.AsSpan(start, end - start);
         (string? Code, int Distance) result = (null, int.MaxValue);
-        foreach (Match match in CandidateRegex().Matches(text))
+        foreach (var match in CandidateRegex().EnumerateMatches(text))
         {
+            var distance = last ? text.Length - match.Index - match.Length : match.Index;
+            if (distance >= ContextWindow)
+                continue;
+
             if (match.Index >= 2 && text[match.Index - 1] == '-' && char.IsDigit(text[match.Index - 2]))
                 continue;
 
-            var code = NormalizeCode(match.Value);
+            var code = NormalizeCode(text.Slice(match.Index, match.Length).ToString());
             if (code == null)
                 continue;
 
             if (!last)
                 return (code, match.Index);
 
-            result = (code, text.Length - match.Index - match.Length);
+            result = (code, distance);
         }
 
         return result;
