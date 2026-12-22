@@ -219,6 +219,7 @@ public partial class WinoWindowManager : IWinoWindowManager
         var appWindow = window.AppWindow;
         _appWindows[window] = appWindow;
         appWindow.Changed += AppWindowChanged;
+        UiScale.UiScaleController.RegisterWindow(window, key.Kind);
     }
 
     // Personal build: minimizing is not a close. Track all windows so a visible draft keeps normal priority.
@@ -245,7 +246,6 @@ public partial class WinoWindowManager : IWinoWindowManager
             LeaveBackgroundResourceSavingMode();
         else
             EnterBackgroundResourceSavingMode();
-        UiScale.UiScaleController.RegisterWindow(window, key.Kind);
     }
 
     private void WindowActivated(object sender, WindowActivatedEventArgs args)
