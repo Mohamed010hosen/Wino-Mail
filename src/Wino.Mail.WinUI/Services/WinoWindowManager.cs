@@ -1,3 +1,5 @@
+using CommunityToolkit.Mvvm.Messaging;
+using Wino.Core.Domain.Messaging.UI;
 using Wino.Core.Domain.Models.Platform;
 using System;
 using System.Collections.Generic;
@@ -40,6 +42,10 @@ public partial class WinoWindowManager : IWinoWindowManager
     private DispatcherQueueTimer? _focusGraceTimer;
     private int _backgroundModeEpoch;
     private bool _isBackgroundResourceSavingEnabled;
+    private bool _hiddenMode;
+    private bool _syncTrimPending;
+    private long _lastSyncTick;
+    private long _lastTrimTick;
 
     public WindowEx? ActiveWindow { get; private set; }
 
@@ -48,6 +54,8 @@ public partial class WinoWindowManager : IWinoWindowManager
         _themeService = themeService;
         _activity = activity;
         _mailEngine = mailEngine;
+        WeakReferenceMessenger.Default.Register<WinoWindowManager, AccountSynchronizationCompleted>(
+            this, static (manager, _) => manager.OnSyncFinished());
     }
 
     public async Task<WindowEx> ShowThemedWindowAsync(WinoWindowKind kind, Func<WindowEx> factory, string? name = null)
@@ -366,9 +374,14 @@ public partial class WinoWindowManager : IWinoWindowManager
 
         lock (_syncLock)
         {
-            if (_isBackgroundResourceSavingEnabled || (!allowVisible && HasVisibleWindowsLocked()))
+            // An unfocused window can subsequently close. Release the shell in that case too.
+            if ((!allowVisible && HasVisibleWindowsLocked()) ||
+                (_isBackgroundResourceSavingEnabled && (allowVisible || _hiddenMode)))
                 return;
 
+            _hiddenMode = !allowVisible;
+            _syncTrimPending = false;
+            _lastTrimTick = Environment.TickCount64;
             _isBackgroundResourceSavingEnabled = true;
             epoch = ++_backgroundModeEpoch;
         }
@@ -387,6 +400,8 @@ public partial class WinoWindowManager : IWinoWindowManager
         lock (_syncLock)
         {
             _backgroundModeEpoch++;
+            _hiddenMode = false;
+            _syncTrimPending = false;
             _isBackgroundResourceSavingEnabled = false;
         }
 
@@ -396,12 +411,62 @@ public partial class WinoWindowManager : IWinoWindowManager
         _activity.SetActive(true);
     }
 
+    // Completion arrives on a worker thread. Coalesce bursts without polling or
+    // scheduling UI work. Only one delayed check per background session can be pending.
+    private void OnSyncFinished()
+    {
+        lock (_syncLock)
+        {
+            if (!_hiddenMode || HasVisibleWindowsLocked())
+                return;
+
+            _lastSyncTick = Environment.TickCount64;
+            if (_syncTrimPending)
+                return;
+
+            _syncTrimPending = true;
+            _ = TrimAfterSyncAsync(_backgroundModeEpoch);
+        }
+    }
+
+    private async Task TrimAfterSyncAsync(int epoch)
+    {
+        const int quietMs = 15_000;
+        const int cooldownMs = 300_000;
+        var delay = Math.Max(quietMs, cooldownMs - (_lastSyncTick - _lastTrimTick));
+        while (true)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(delay)).ConfigureAwait(false);
+            lock (_syncLock)
+            {
+                if (epoch != _backgroundModeEpoch)
+                    return;
+
+                var now = Environment.TickCount64;
+                delay = quietMs - (now - _lastSyncTick);
+                if (delay > 0)
+                    continue;
+
+                _syncTrimPending = false;
+                if (!_hiddenMode || HasVisibleWindowsLocked() || now - _lastTrimTick < cooldownMs ||
+                    Environment.WorkingSet < 96L * 1024 * 1024 || OwnsForegroundWindow())
+                    return;
+
+                _lastTrimTick = now;
+            }
+
+            TrimWorkingSet();
+            return;
+        }
+    }
+
     private void ScheduleWorkingSetTrim(int epoch, bool allowVisible)
     {
         _ = Task.Run(async () =>
         {
             await Task.Delay(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
 
+            bool releaseShell;
             lock (_syncLock)
             {
                 if (epoch != _backgroundModeEpoch ||
@@ -411,17 +476,20 @@ public partial class WinoWindowManager : IWinoWindowManager
                 {
                     return;
                 }
+                releaseShell = !allowVisible && _windows.Count == 0;
             }
 
-            TrimWorkingSet();
+            TrimWorkingSet(releaseShell);
         });
     }
 
-    private static void TrimWorkingSet()
+    private static void TrimWorkingSet(bool releaseShell = false)
     {
         try
         {
-            GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false);
+            // Allow detached XAML and composition objects to be finalized even
+            // if the resident process does not allocate enough to trigger a full GC.
+            GC.Collect(GC.MaxGeneration, releaseShell ? GCCollectionMode.Forced : GCCollectionMode.Optimized, blocking: false);
 
             if (!SetProcessWorkingSetSizeEx(GetCurrentProcess(), nuint.MaxValue, nuint.MaxValue, 0))
             {

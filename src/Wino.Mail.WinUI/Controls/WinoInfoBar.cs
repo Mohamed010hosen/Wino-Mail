@@ -41,6 +41,13 @@ public partial class WinoInfoBar : InfoBar
         RegisterPropertyChangedCallback(IsOpenProperty, IsOpenChanged);
 
         _dispatcherTimer.Interval = TimeSpan.FromSeconds(DismissInterval);
+        _dispatcherTimer.Tick += TimerTick;
+        Unloaded += (_, _) => _dispatcherTimer.Stop();
+        Loaded += (_, _) =>
+        {
+            if (IsOpen)
+                _dispatcherTimer.Start();
+        };
     }
 
     private static void OnDismissIntervalChanged(DependencyObject obj, DependencyPropertyChangedEventArgs args)
@@ -61,17 +68,13 @@ public partial class WinoInfoBar : InfoBar
         if (sender is WinoInfoBar control)
         {
             // Message shown.
-            if (!control.IsOpen) return;
+            _dispatcherTimer.Stop();
+            if (!control.IsOpen || !IsLoaded) return;
 
             Opacity = 1;
 
             if (!AnnouncesDismissal)
                 InfoBarLiveAutomationPeer.AnnounceOpened(this);
-
-            _dispatcherTimer.Stop();
-
-            _dispatcherTimer.Tick -= TimerTick;
-            _dispatcherTimer.Tick += TimerTick;
 
             _dispatcherTimer.Start();
 
@@ -90,7 +93,7 @@ public partial class WinoInfoBar : InfoBar
     private async void TimerTick(object? sender, object e)
     {
         _dispatcherTimer.Stop();
-        _dispatcherTimer.Tick -= TimerTick;
+        if (!IsLoaded || !IsOpen) return;
 
         if (AnimationType == InfoBarAnimationType.SlideFromRightToLeft)
         {

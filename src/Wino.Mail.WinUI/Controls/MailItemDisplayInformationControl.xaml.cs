@@ -1,4 +1,3 @@
-using System;
 using System.ComponentModel;
 using System.Numerics;
 using CommunityToolkit.WinUI;
@@ -6,7 +5,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Hosting;
 using Wino.Core.Domain.Enums;
 using Wino.Core.Domain.Interfaces;
 using Wino.Core.Domain.Models.MailItem;
@@ -18,10 +16,6 @@ namespace Wino.Mail.WinUI.Controls;
 
 public sealed partial class MailItemDisplayInformationControl : UserControl
 {
-    // Busy animation fields
-    private Compositor? _compositor;
-    private Visual? _contentVisual;
-    private ScalarKeyFrameAnimation? _opacityAnimation;
     private SpriteVisual? _leftBackgroundVisual;
     private INotifyPropertyChanged? _actionItemPropertySource;
 
@@ -72,7 +66,7 @@ public sealed partial class MailItemDisplayInformationControl : UserControl
         ContentStackpanel.EnableImplicitAnimation(VisualPropertyType.Offset, 400);
         IconsContainer.EnableImplicitAnimation(VisualPropertyType.Offset, 400);
 
-        _compositor = this.Visual().Compositor;
+        Loaded += (_, _) => TrackActionItem();
     }
 
     partial void OnMailItemInformationPropertyChanged(DependencyPropertyChangedEventArgs e)
@@ -82,76 +76,38 @@ public sealed partial class MailItemDisplayInformationControl : UserControl
             ActionItem = mailListItem;
         }
 
-        UpdateBusyAnimationState();
+        UpdateBusyState();
     }
 
     partial void OnActionItemPropertyChanged(DependencyPropertyChangedEventArgs e)
     {
+        TrackActionItem();
+    }
+
+    private void TrackActionItem()
+    {
         if (_actionItemPropertySource != null)
-        {
             _actionItemPropertySource.PropertyChanged -= ActionItemPropertyChanged;
-            _actionItemPropertySource = null;
-        }
 
-        if (e.NewValue is INotifyPropertyChanged propertyChangedSource)
-        {
-            _actionItemPropertySource = propertyChangedSource;
+        _actionItemPropertySource = IsLoaded ? ActionItem as INotifyPropertyChanged : null;
+        if (_actionItemPropertySource != null)
             _actionItemPropertySource.PropertyChanged += ActionItemPropertyChanged;
-        }
 
-        UpdateBusyAnimationState();
+        UpdateBusyState();
     }
 
-    private void StartBusyAnimation()
+    // A static busy cue avoids a perpetual compositor pulse on recycled or hidden rows.
+    private void UpdateBusyState()
     {
-        if (_compositor == null) return;
-
-        // Get the visual for the content area
-        _contentVisual = ElementCompositionPreview.GetElementVisual(MainContentContainer);
-
-        // Create a subtle opacity pulse animation (1.0 -> 0.4 -> 1.0)
-        _opacityAnimation = _compositor.CreateScalarKeyFrameAnimation();
-        _opacityAnimation.InsertKeyFrame(0f, 1f);
-        _opacityAnimation.InsertKeyFrame(0.5f, 0.4f, _compositor.CreateCubicBezierEasingFunction(new Vector2(0.42f, 0f), new Vector2(0.58f, 1f)));
-        _opacityAnimation.InsertKeyFrame(1f, 1f, _compositor.CreateCubicBezierEasingFunction(new Vector2(0.42f, 0f), new Vector2(0.58f, 1f)));
-        _opacityAnimation.Duration = TimeSpan.FromSeconds(1.0);
-        _opacityAnimation.IterationBehavior = AnimationIterationBehavior.Forever;
-
-        // Start animation
-        _contentVisual.StartAnimation("Opacity", _opacityAnimation);
-    }
-
-    private void StopBusyAnimation()
-    {
-        if (_contentVisual != null)
-        {
-            _contentVisual.StopAnimation("Opacity");
-
-            // Reset to default value
-            _contentVisual.Opacity = 1f;
-
-            _contentVisual = null;
-        }
-
-        _opacityAnimation = null;
-    }
-
-    private void UpdateBusyAnimationState()
-    {
-        if (ActionItem?.IsBusy == true)
-        {
-            StartBusyAnimation();
-            return;
-        }
-
-        StopBusyAnimation();
+        if (IsLoaded)
+            MainContentContainer.Opacity = ActionItem?.IsBusy == true ? 0.6 : 1;
     }
 
     private void ActionItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(IMailListItem.IsBusy))
         {
-            UpdateBusyAnimationState();
+            UpdateBusyState();
         }
     }
 
@@ -163,7 +119,7 @@ public sealed partial class MailItemDisplayInformationControl : UserControl
             _actionItemPropertySource = null;
         }
 
-        StopBusyAnimation();
+        MainContentContainer.Opacity = 1;
     }
 
     private void RootContainerVisualWrapperSizeChanged(object sender, SizeChangedEventArgs e)
