@@ -1290,11 +1290,13 @@ IImapChangeProcessor imapChangeProcessor,
         {
             // Reset progress
             ResetSyncProgress();
-
-            // Spare connections for interactive work are opened only after the sync no longer
-            // competes for the creation gate.
-            _ = _clientPool.PreWarmPoolAsync();
         }
+
+        // A failed sync or an IDLE notification needs no speculative connections.
+        // IDLE reconnect and on-demand leases remain independent of this warm-up.
+        if (options.Type != MailSynchronizationType.IMAPIdle && !cancellationToken.IsCancellationRequested &&
+            folderResults.Count > 0 && folderResults.All(result => result.Success))
+            _ = _clientPool.PreWarmPoolAsync();
 
         // Get all unread new downloaded items and return in the result.
         // This is primarily used in notifications.

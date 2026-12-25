@@ -518,8 +518,23 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
     // "Start in the main list" applies when the window comes back from the tray or from minimized, not on Alt+Tab.
     private void OnAppWindowChanged(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowChangedEventArgs args)
     {
-        if (!sender.IsVisible || sender.Presenter is Microsoft.UI.Windowing.OverlappedPresenter { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized })
+        if (_isPreparedForClose)
+            return;
+
+        var hidden = !sender.IsVisible || sender.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+        if (hidden)
             _focusListOnNextActivation = true;
+
+        // Keep the page and any draft alive while minimized, but skip layout and progress animation.
+        var visibility = hidden ? Visibility.Collapsed : Visibility.Visible;
+        if (ShellRoot.Visibility == visibility)
+            return;
+
+        ShellRoot.Visibility = visibility;
+        if (hidden)
+            StopSyncVisuals();
+        else
+            RefreshShellSynchronizationButton();
     }
 
     /// <summary>
@@ -818,6 +833,7 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
             if (app?.TryPrepareForBackgroundShellWindowClose(closeBehavior) != true)
                 return;
 
+            SystemBackdrop = null;
             PrepareForClose();
 
             // PrepareForClose removes this handler and permits the real close. The managed
@@ -896,6 +912,9 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
 
         DetachTitleBarSearchHost();
         DetachShellSynchronizationProvider();
+        Activated -= OnWindowActivated;
+        StopSyncVisuals();
+        ShellRoot.Visibility = Visibility.Collapsed;
         CloseHostedPopoutWindows();
 
         if (MainShellFrame.Content is WinoAppShell shellPage)
@@ -974,8 +993,17 @@ public sealed partial class ShellWindow : WindowEx, IWinoShellWindow,
     public void Receive(AccountSynchronizationProgressUpdatedMessage message)
         => DispatcherQueue.TryEnqueue(RefreshShellSynchronizationButton);
 
+    private void StopSyncVisuals()
+    {
+        ShellSynchronizationButton.IsIndeterminate = false;
+        ShellSynchronizationButton.IsSynchronizing = false;
+    }
+
     private void RefreshShellSynchronizationButton()
     {
+        if (_isPreparedForClose || ShellRoot.Visibility == Visibility.Collapsed)
+            return;
+
         var provider = _activeSynchronizationProvider;
 
         if (provider?.IsSynchronizationSupported != true)
