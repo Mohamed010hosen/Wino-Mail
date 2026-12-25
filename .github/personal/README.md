@@ -30,9 +30,10 @@ trust step.
 
 ## Upstream sync
 
-`sync-upstream.yml` runs every Monday at 06:00 UTC, and on demand from the Actions tab. It merges
-`bkaankose/Wino-Mail` `main` into a `sync/upstream-<date>` branch and opens a pull request. A merge
-conflict leaves `main` untouched and opens an issue instead.
+`sync-upstream.yml` checks `bkaankose/Wino-Mail` every Monday at 06:00 UTC and on demand from
+the Actions tab. It opens a pull request from `sync/upstream-<date>` only when there are new
+commits and the merge succeeds. Conflicts leave `main` untouched. If Issues is disabled,
+the reporting step fails. Check the **Merge upstream** log for the conflicting files.
 
 A pull request opened by the repository token does not start workflows, so its build runs from the
 Actions tab with "Run workflow" on that branch. Adding a personal access token as the `SYNC_TOKEN`
