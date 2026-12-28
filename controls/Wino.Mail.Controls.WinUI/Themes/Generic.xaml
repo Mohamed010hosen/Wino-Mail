@@ -177,6 +177,62 @@
         <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
 
+    <Style
+        x:Key="WinoIntelligenceFlatActionButtonStyle"
+        BasedOn="{StaticResource WinoIntelligenceChipButtonStyle}"
+        TargetType="Button">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <!--  Personal build: avoid native CBorder hit tests on the active button brush during header state changes.  -->
+                    <Grid Background="Transparent">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="ActionHover.Opacity" Value="1" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="ActionPressed.Opacity" Value="1" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Disabled">
+                                    <VisualState.Setters>
+                                        <Setter Target="ActionContent.Opacity" Value="0.5" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <Grid
+                            x:Name="ActionHover"
+                            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                            CornerRadius="4"
+                            IsHitTestVisible="False"
+                            Opacity="0" />
+                        <Grid
+                            x:Name="ActionPressed"
+                            Background="{ThemeResource SubtleFillColorTertiaryBrush}"
+                            CornerRadius="4"
+                            IsHitTestVisible="False"
+                            Opacity="0" />
+                        <ContentPresenter
+                            x:Name="ActionContent"
+                            Margin="{TemplateBinding Padding}"
+                            HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            Foreground="{TemplateBinding Foreground}"
+                            IsHitTestVisible="False" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!--
         Cancel sits inside the chip so a request is aborted where it was started. A Button nested in a
         Button is fine: the inner one handles the pointer, so the outer Click never fires.
@@ -753,12 +809,7 @@
                                         AutomationProperties.AutomationId="WinoIntelligenceHeaderTranslateChipButton"
                                         Background="Transparent"
                                         BorderThickness="0"
-                                        CornerRadius="4"
-                                        Style="{StaticResource WinoIntelligenceChipButtonStyle}">
-                                        <Button.Resources>
-                                            <StaticResource x:Key="ButtonBackgroundPointerOver" ResourceKey="SubtleFillColorSecondaryBrush" />
-                                            <StaticResource x:Key="ButtonBackgroundPressed" ResourceKey="SubtleFillColorTertiaryBrush" />
-                                        </Button.Resources>
+                                        Style="{StaticResource WinoIntelligenceFlatActionButtonStyle}">
                                         <Grid ColumnSpacing="8">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto" />
@@ -807,12 +858,7 @@
                                         AutomationProperties.AutomationId="WinoIntelligenceHeaderSummarizeButton"
                                         Background="Transparent"
                                         BorderThickness="0"
-                                        CornerRadius="4"
-                                        Style="{StaticResource WinoIntelligenceChipButtonStyle}">
-                                        <Button.Resources>
-                                            <StaticResource x:Key="ButtonBackgroundPointerOver" ResourceKey="SubtleFillColorSecondaryBrush" />
-                                            <StaticResource x:Key="ButtonBackgroundPressed" ResourceKey="SubtleFillColorTertiaryBrush" />
-                                        </Button.Resources>
+                                        Style="{StaticResource WinoIntelligenceFlatActionButtonStyle}">
                                         <Grid ColumnSpacing="8">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto" />

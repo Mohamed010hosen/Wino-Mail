@@ -60,13 +60,7 @@ public sealed partial class MailEngineHost : IDisposable
             var backend = _backendFactory.Create();
             try
             {
-                // Personal build: smaller caches lower the working set; evicted images reload on demand.
-                _engine = new MailEngine(backend, new MailEngineOptions
-                {
-                    Diagnostics = new SerilogEngineDiagnostics(),
-                    ResourceCacheBytes = 8L * 1024 * 1024,
-                    ImageCacheBytes = 32L * 1024 * 1024
-                });
+                _engine = new MailEngine(backend, new MailEngineOptions { Diagnostics = new SerilogEngineDiagnostics() });
                 _backend = backend;
                 Log.Information("Mail engine started: {Backend}", _backendFactory.Describe(backend));
             }
