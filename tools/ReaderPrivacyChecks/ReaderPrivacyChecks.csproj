@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Platforms>x64</Platforms>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Wino.Tuval.Extraction" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Wino.Mail.Rendering/MailPrivacyPolicy.cs" Link="Production/MailPrivacyPolicy.cs" />
+    <Compile Include="../../src/Wino.Core.Domain/Constants.cs" Link="Production/Constants.cs" />
+    <Compile Include="../../src/Wino.Core.Domain/Interfaces/ILinkSanitizer.cs" Link="Production/ILinkSanitizer.cs" />
+    <Compile Include="../../src/Wino.Services/LinkSanitizer.cs" Link="Production/LinkSanitizer.cs" />
+  </ItemGroup>
+</Project>

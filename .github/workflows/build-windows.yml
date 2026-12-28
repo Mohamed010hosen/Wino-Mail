@@ -29,6 +29,10 @@ jobs:
         with:
           global-json-file: global.json
 
+      - name: Run reader privacy checks
+        shell: pwsh
+        run: dotnet run --project tools/ReaderPrivacyChecks/ReaderPrivacyChecks.csproj -c Release -p:Platform=x64
+
       # Installs beside the Store app under its own identity, publisher and COM class IDs.
       - name: Apply personal package identity
         shell: pwsh

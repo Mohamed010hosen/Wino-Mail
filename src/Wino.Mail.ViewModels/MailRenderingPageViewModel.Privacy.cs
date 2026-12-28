@@ -34,6 +34,7 @@ public partial class MailRenderingPageViewModel
     public partial RemoteContentDecision? CurrentDecision { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsPrivacyCountVisible))]
     public partial int BlockedTrackerCount { get; set; }
 
     [ObservableProperty]
@@ -93,7 +94,8 @@ public partial class MailRenderingPageViewModel
     public bool HasPrivacyDecision => CurrentDecision != null;
     public bool HasPrivacyBlockedHosts => PrivacyBlockedHosts.Count > 0;
     public bool HasPrivacyDetailLine => !string.IsNullOrEmpty(PrivacyDetailLine);
-    public bool IsPrivacyCountVisible => PrivacyState == PrivacyButtonState.Count;
+    public bool IsPrivacyCountVisible => BlockedTrackerCount > 0 &&
+        (PrivacyState == PrivacyButtonState.Count || PrivacyState == PrivacyButtonState.Blocked);
     public bool IsRemoteContentBarVisible => IsRemoteContentWithheld || IsJunkBlocked || IsSenderBlockedByRule;
     public WinoIconGlyph PrivacyButtonIcon => PrivacyState == PrivacyButtonState.Blocked ? WinoIconGlyph.ShieldError : WinoIconGlyph.Shield;
 
@@ -180,6 +182,12 @@ public partial class MailRenderingPageViewModel
         var blockedTrackerCount = mode == RemoteContentMode.LoadEverything ? 0 : report?.BlockedCount ?? trackers.Count;
         var loadedTrackerCount = report?.LoadedCount ?? 0;
         var blockedImageCount = blocked.Count - trackers.Count;
+        var blockedTrackerCountText = blockedTrackerCount switch
+        {
+            0 => Translator.Reader_Privacy_PolicyTrackersBlocked,
+            1 => Translator.Reader_Privacy_PolicyOneTrackerBlocked,
+            _ => string.Format(Translator.Reader_Privacy_PolicyTrackersBlockedCount, blockedTrackerCount)
+        };
         var hosts = blocked.Select(r => r.Host).Where(h => !string.IsNullOrEmpty(h)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var rule = isTransient || decision.Reason is not (RemoteContentDecisionReason.AddressRule or RemoteContentDecisionReason.DomainRule)
             ? null
@@ -212,6 +220,8 @@ public partial class MailRenderingPageViewModel
             PrivacyButtonState.Count => blockedTrackerCount == 1
                 ? Translator.Reader_Privacy_ButtonCountOne
                 : string.Format(Translator.Reader_Privacy_ButtonCount, blockedTrackerCount),
+            PrivacyButtonState.Blocked when blockedTrackerCount > 0
+                => $"{Translator.Reader_Privacy_ButtonBlocked}, {blockedTrackerCountText}",
             PrivacyButtonState.Blocked => Translator.Reader_Privacy_ButtonBlocked,
             PrivacyButtonState.Rule => Translator.Reader_Privacy_ButtonRule,
             _ => Translator.Reader_Privacy_ButtonPlain
@@ -220,12 +230,7 @@ public partial class MailRenderingPageViewModel
         PrivacyPolicyLine = mode switch
         {
             RemoteContentMode.LoadEverything => Translator.Reader_Privacy_PolicyLoadedEverything,
-            RemoteContentMode.BlockTrackers => blockedTrackerCount switch
-            {
-                0 => Translator.Reader_Privacy_PolicyTrackersBlocked,
-                1 => Translator.Reader_Privacy_PolicyOneTrackerBlocked,
-                _ => string.Format(Translator.Reader_Privacy_PolicyTrackersBlockedCount, blockedTrackerCount)
-            },
+            RemoteContentMode.BlockTrackers => blockedTrackerCountText,
             _ => Translator.Reader_Privacy_PolicyRemoteContentBlocked
         };
 

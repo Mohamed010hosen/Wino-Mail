@@ -29,6 +29,7 @@ public sealed class EngineHtmlPrintSource : IDisposable
         {
             _reader.Load(HtmlMailContent.FromHtml(request.Html), new ReaderLoadOptions
             {
+                Policy = MailPrivacyPolicy.For(RemoteContentMode.BlockAll),
                 User = new UserPolicyAdjustments
                 {
                     RemoteContent = RemoteContentMode.BlockAll,
