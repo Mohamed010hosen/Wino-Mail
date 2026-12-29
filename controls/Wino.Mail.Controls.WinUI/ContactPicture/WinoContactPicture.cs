@@ -227,20 +227,49 @@ public sealed partial class WinoContactPicture : PersonPicture
             _localImagePath,
             IsGravatarEnabled,
             IsFaviconEnabled,
-            (uint)Math.Ceiling(ContactThumbnailLoader.AvatarPixelSize * Math.Max(1d, XamlRoot?.RasterizationScale ?? 1d)));
+            GetDecodePixelSize());
 
         _loadCancellation = new CancellationTokenSource();
         _ = LoadAsync(request, _loadCancellation.Token);
     }
 
+    private uint GetDecodePixelSize()
+    {
+        var rasterizationScale = Math.Max(1d, XamlRoot?.RasterizationScale ?? 1d);
+        var previousTarget = (uint)Math.Ceiling(ContactThumbnailLoader.AvatarPixelSize * rasterizationScale);
+
+        // ActualWidth/Height can be stale from a recycled row. List rows declare only
+        // Width on a circular avatar, so use it for their auto Height.
+        var declaredWidth = GetPositiveFinite(Width);
+        var declaredHeight = GetPositiveFinite(Height);
+        if (LoadOnlyInViewport &&
+            declaredWidth is not null &&
+            (double.IsNaN(Height) || ReadLocalValue(HeightProperty) == DependencyProperty.UnsetValue))
+        {
+            declaredHeight = declaredWidth;
+        }
+
+        if (declaredWidth is null || declaredHeight is null)
+            return previousTarget;
+
+        var desired = Math.Min(Math.Max(declaredWidth.Value, declaredHeight.Value), ContactThumbnailLoader.AvatarPixelSize);
+        return Math.Min((uint)Math.Ceiling(desired * rasterizationScale), previousTarget);
+    }
+
+    private static double? GetPositiveFinite(double value)
+        => double.IsFinite(value) && value > 0d ? value : null;
+
     private async Task LoadAsync(LoadRequest request, CancellationToken cancellationToken)
     {
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             var imagePath = request.LocalImagePath;
 
             if (imagePath is null || !File.Exists(imagePath))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 imagePath = request.Address is null
                     ? null
                     : await ContactThumbnailLoader.ResolveAsync(
@@ -253,11 +282,23 @@ public sealed partial class WinoContactPicture : PersonPicture
             // Null means no Gravatar and no favicon: the initials placeholder is final.
             if (imagePath is null) return;
 
-            var bytes = await File.ReadAllBytesAsync(imagePath, cancellationToken).ConfigureAwait(false);
-            var bitmap = await DecodeAsync(bytes, request.DecodePixelSize).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
+            var bytes = await File.ReadAllBytesAsync(imagePath, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            var bitmap = await DecodeAsync(bytes, request.DecodePixelSize).ConfigureAwait(false);
 
-            DispatcherQueue.TryEnqueue(() => _ = ApplyImageAsync(request, bitmap, cancellationToken));
+            // ApplyImageAsync owns the bitmap once enqueued; dispose only if dispatch is abandoned.
+            var enqueued = false;
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                enqueued = DispatcherQueue.TryEnqueue(() => _ = ApplyImageAsync(request, bitmap, cancellationToken));
+            }
+            finally
+            {
+                if (!enqueued)
+                    bitmap.Dispose();
+            }
         }
         catch (OperationCanceledException)
         {
@@ -293,6 +334,13 @@ public sealed partial class WinoContactPicture : PersonPicture
     {
         try
         {
+            if (cancellationToken.IsCancellationRequested ||
+                !string.Equals(request.IdentityKey, _identityKey, StringComparison.Ordinal))
+            {
+                bitmap.Dispose();
+                return;
+            }
+
             // The initials stay until the picture is fully decoded and uploaded, so the circle never shows empty.
             // The bitmap is not disposed here: the image source may still read it after SetBitmapAsync returns.
             var source = new SoftwareBitmapSource();
