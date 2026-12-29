@@ -184,6 +184,16 @@ public partial class App : WinoApplication,
                 // ShellWindow or any part of its XAML tree.
                 var lifetimeWindow = new Window();
                 lifetimeWindow.AppWindow.IsShownInSwitchers = false;
+
+                try
+                {
+                    lifetimeWindow.AppWindow.Resize(new Windows.Graphics.SizeInt32(1, 1));
+                }
+                catch (Exception ex)
+                {
+                    Log.Debug(ex, "Failed to resize the background lifetime window.");
+                }
+
                 lifetimeWindow.Closed += BackgroundLifetimeWindowClosed;
                 _backgroundLifetimeWindow = lifetimeWindow;
                 createdLifetimeWindow = true;

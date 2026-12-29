@@ -336,6 +336,8 @@ public class NewThemeService : INewThemeService
 
     private async Task ApplyContrastThemeChangeAsync()
     {
+        InvalidateAppliedCustomThemeState();
+
         var isContrastThemeActive = ContrastThemeHelper.IsActive;
         if (isContrastThemeActive == isContrastThemeApplied)
         {
@@ -379,6 +381,8 @@ public class NewThemeService : INewThemeService
     // dictionaries, so a contrast theme always runs on Default. The stored selection stays untouched.
     private void ApplyContrastThemeDictionary()
     {
+        InvalidateAppliedCustomThemeState();
+
         var existingThemeDictionary = FindMergedThemeDictionary();
 
         if (existingThemeDictionary != null
@@ -740,8 +744,11 @@ public class NewThemeService : INewThemeService
         => ApplyCustomThemeCoreAsync(isInitializing, forceReapply: false, throwOnError: false);
 
     [DynamicWindowsRuntimeCast(typeof(ResourceDictionary))]
-    private async Task ApplyCustomThemeCoreAsync(bool isInitializing, bool forceReapply, bool throwOnError)
+    private async Task ApplyCustomThemeCoreAsync(bool isInitializing, bool forceReapply, bool throwOnError, bool allowReuseAppliedCustomTheme = false)
     {
+        if (forceReapply)
+            InvalidateAppliedCustomThemeState();
+
         if (ContrastThemeHelper.IsActive)
         {
             ApplyContrastThemeDictionary();
@@ -756,93 +763,105 @@ public class NewThemeService : INewThemeService
             return;
         }
 
-        AppThemeBase? applyingTheme = null;
-
-        var controlThemeList = new List<AppThemeBase>(preDefinedThemes);
-
         // Don't search for custom themes if applying theme is already in pre-defined templates.
         // This is important for startup performance because we won't be loading the custom themes on launch.
+        var applyingTheme = preDefinedThemes.Find(a => a.Id == currentApplicationThemeId);
 
-        bool isApplyingPreDefinedTheme = preDefinedThemes.Exists(a => a.Id == currentApplicationThemeId);
-
-        if (isApplyingPreDefinedTheme)
+        if (applyingTheme == null)
         {
-            applyingTheme = preDefinedThemes.Find(a => a.Id == currentApplicationThemeId);
-        }
-        else
-        {
-            // User applied custom theme. Load custom themes and find it there.
-
             var customThemes = await GetCurrentCustomThemesAsync();
-
-            controlThemeList.AddRange(customThemes.Select(a => new CustomAppTheme(a)));
-
-            applyingTheme = controlThemeList.Find(a => a.Id == currentApplicationThemeId);
+            var customTheme = customThemes.Find(a => a.Id == currentApplicationThemeId);
 
             // If theme ID is not found in available themes, don't apply any theme (backward compatibility)
-            if (applyingTheme == null)
+            if (customTheme == null)
             {
                 Debug.WriteLine($"Theme with ID {currentApplicationThemeId} not found, skipping theme application");
                 return;
             }
-        }
 
-        if (applyingTheme == null)
-        {
-            Debug.WriteLine($"Theme with ID {currentApplicationThemeId} not found, skipping theme application");
-            return;
+            applyingTheme = new CustomAppTheme(customTheme);
         }
 
         try
         {
             var existingThemeDictionary = _applicationResourceManager.GetLastResource();
+            var selectedRootTheme = _configurationService.Get(UnderlyingThemeService.SelectedAppThemeKey, ApplicationElementTheme.Default);
 
             if (existingThemeDictionary != null && existingThemeDictionary.TryGetValue("ThemeName", out object? themeNameString))
             {
                 var themeName = themeNameString?.ToString();
+                var isCustomTheme = applyingTheme is CustomAppTheme;
 
                 // Applying different theme.
-                if (forceReapply || themeName != applyingTheme.ThemeName || applyingTheme is CustomAppTheme)
+                if (forceReapply || themeName != applyingTheme.ThemeName || isCustomTheme)
                 {
-                    var resourceDictionaryContent = await applyingTheme.GetThemeResourceDictionaryContentAsync();
+                    var canReuseAppliedCustomTheme = allowReuseAppliedCustomTheme
+                        && isCustomTheme
+                        && !ContrastThemeHelper.IsActive
+                        && !isCustomThemePreviewing
+                        && appliedCustomThemeId == currentApplicationThemeId
+                        && appliedCustomThemeRootTheme == selectedRootTheme
+                        && appliedCustomThemeDictionary != null
+                        && appliedCustomThemeDictionary.TryGetTarget(out var appliedCustomThemeDictionaryTarget)
+                        && ReferenceEquals(existingThemeDictionary, appliedCustomThemeDictionaryTarget);
 
-                    var resourceDictionary = XamlReader.Load(resourceDictionaryContent) as ResourceDictionary;
-                    if (resourceDictionary == null)
+                    ResourceDictionary? replacedCustomThemeDictionary = null;
+                    bool replacedCustomThemeHasWallpaper = false;
+                    var appliedRootTheme = selectedRootTheme;
+
+                    if (!canReuseAppliedCustomTheme)
                     {
-                        return;
+                        var resourceDictionaryContent = await applyingTheme.GetThemeResourceDictionaryContentAsync();
+
+                        var resourceDictionary = XamlReader.Load(resourceDictionaryContent) as ResourceDictionary;
+                        if (resourceDictionary == null)
+                        {
+                            return;
+                        }
+
+                        // Custom themes require special attention for background image because
+                        // they share the same base theme resource dictionary.
+
+                        BitmapImage? wallpaper = null;
+                        if (applyingTheme is CustomAppTheme customTheme)
+                        {
+                            resourceDictionary["Wallpaper"] = $"ms-appdata:///local/{CustomThemeFolderName}/{applyingTheme.Id}.jpg";
+                            resourceDictionary["PreviewImage"] = $"ms-appdata:///local/{CustomThemeFolderName}/{applyingTheme.Id}_preview.jpg";
+
+                            wallpaper = await LoadThemeImageAsync(applyingTheme.Id, $"{applyingTheme.Id}.jpg");
+                            ConfigureCustomThemeDictionary(resourceDictionary, customTheme.Metadata, wallpaper);
+                        }
+
+                        // Add the new theme before removing the old one, so there is never a moment
+                        // when no theme dictionary is merged while another window parses a page.
+                        EnsureHighContrastFallbacks(resourceDictionary);
+                        _applicationResourceManager.AddResource(resourceDictionary);
+                        _applicationResourceManager.RemoveResource(existingThemeDictionary);
+
+                        if (applyingTheme is CustomAppTheme)
+                        {
+                            replacedCustomThemeDictionary = resourceDictionary;
+                            replacedCustomThemeHasWallpaper = wallpaper != null;
+                        }
                     }
-
-                    // Custom themes require special attention for background image because 
-                    // they share the same base theme resource dictionary.
-
-                    if (applyingTheme is CustomAppTheme customTheme)
-                    {
-                        resourceDictionary["Wallpaper"] = $"ms-appdata:///local/{CustomThemeFolderName}/{applyingTheme.Id}.jpg";
-                        resourceDictionary["PreviewImage"] = $"ms-appdata:///local/{CustomThemeFolderName}/{applyingTheme.Id}_preview.jpg";
-
-                        var wallpaper = await LoadThemeImageAsync(applyingTheme.Id, $"{applyingTheme.Id}.jpg");
-                        ConfigureCustomThemeDictionary(resourceDictionary, customTheme.Metadata, wallpaper);
-                    }
-
-                    // Add the new theme before removing the old one, so there is never a moment
-                    // when no theme dictionary is merged while another window parses a page.
-                    EnsureHighContrastFallbacks(resourceDictionary);
-                    _applicationResourceManager.AddResource(resourceDictionary);
-                    _applicationResourceManager.RemoveResource(existingThemeDictionary);
 
                     bool isSystemTheme = applyingTheme is SystemAppTheme || applyingTheme is CustomAppTheme;
 
                     if (isSystemTheme)
                     {
-                        // For system themes, set the RootElement theme from saved values.
-                        // Potential bug: When we set it to system default, theme is not applied when system and
-                        // app element theme is different :)
+                        if (!canReuseAppliedCustomTheme)
+                        {
+                            // For system themes, set the RootElement theme from saved values.
+                            // Potential bug: When we set it to system default, theme is not applied when system and
+                            // app element theme is different :)
 
-                        var savedElement = _configurationService.Get(UnderlyingThemeService.SelectedAppThemeKey, ApplicationElementTheme.Default);
-                        RootTheme = savedElement;
+                            var savedElement = _configurationService.Get(UnderlyingThemeService.SelectedAppThemeKey, ApplicationElementTheme.Default);
+                            appliedRootTheme = savedElement;
+                            RootTheme = savedElement;
 
-                        // Quickly switch theme to apply theme resource changes.
-                        RefreshThemeResource();
+                            // Quickly switch theme to apply theme resource changes.
+                            RefreshThemeResource();
+                        }
                     }
                     else
                         RootTheme = applyingTheme.ForceElementTheme;
@@ -852,9 +871,30 @@ public class NewThemeService : INewThemeService
                     {
                         AccentColor = applyingTheme.AccentColor;
                     }
+
+                    if (replacedCustomThemeDictionary != null)
+                    {
+                        if (replacedCustomThemeHasWallpaper)
+                        {
+                            appliedCustomThemeDictionary = new WeakReference<ResourceDictionary>(replacedCustomThemeDictionary);
+                            appliedCustomThemeId = applyingTheme.Id;
+                            appliedCustomThemeRootTheme = appliedRootTheme;
+                        }
+                        else
+                        {
+                            InvalidateAppliedCustomThemeState();
+                        }
+                    }
+                    else if (!canReuseAppliedCustomTheme)
+                    {
+                        InvalidateAppliedCustomThemeState();
+                    }
                 }
                 else
+                {
+                    InvalidateAppliedCustomThemeState();
                     UpdateSystemCaptionButtonColors();
+                }
             }
         }
         catch (Exception ex)
@@ -990,8 +1030,12 @@ public class NewThemeService : INewThemeService
         byte[]? wallpaperData,
         ApplicationElementTheme elementTheme)
     {
+        InvalidateAppliedCustomThemeState();
+
         if (ContrastThemeHelper.IsActive)
             return;
+
+        isCustomThemePreviewing = true;
 
         // The editor sends the picked bytes once and then null with an empty id, so the decoded
         // image is kept for the rest of the session instead of decoding it on every color change.
@@ -1027,6 +1071,7 @@ public class NewThemeService : INewThemeService
 
     public async Task RestoreRuntimeStateAsync(ThemeRuntimeState state)
     {
+        isCustomThemePreviewing = false;
         currentApplicationThemeId = state.EffectiveThemeId;
         await ApplyCustomThemeCoreAsync(isInitializing: false, forceReapply: true, throwOnError: true);
         RootTheme = state.ElementTheme;
@@ -1077,6 +1122,8 @@ public class NewThemeService : INewThemeService
 
     public async Task<CustomThemeMetadata> SaveCustomThemeAsync(CustomThemeSaveRequest request)
     {
+        InvalidateAppliedCustomThemeState();
+
         var themeName = request.Name?.Trim();
         var themes = await GetCurrentCustomThemesAsync();
         var validationError = CustomThemeSaveValidator.Validate(request, themes);
@@ -1181,6 +1228,8 @@ public class NewThemeService : INewThemeService
 
     public async Task<bool> DeleteCustomThemeAsync(Guid themeId)
     {
+        InvalidateAppliedCustomThemeState();
+
         var themeFolder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(CustomThemeFolderName, CreationCollisionOption.OpenIfExists);
         var metadataFileName = $"{themeId}.json";
         var themeItem = await themeFolder.TryGetItemAsync(metadataFileName);
@@ -1348,10 +1397,22 @@ public class NewThemeService : INewThemeService
         }
     }
 
+    private WeakReference<ResourceDictionary>? appliedCustomThemeDictionary;
+    private Guid? appliedCustomThemeId;
+    private ApplicationElementTheme appliedCustomThemeRootTheme;
+    private bool isCustomThemePreviewing;
+
+    private void InvalidateAppliedCustomThemeState()
+    {
+        appliedCustomThemeDictionary = null;
+        appliedCustomThemeId = null;
+        appliedCustomThemeRootTheme = ApplicationElementTheme.Default;
+    }
+
     public async Task ApplyThemeToActiveWindowAsync()
     {
         RootTheme = _configurationService.Get(UnderlyingThemeService.SelectedAppThemeKey, ApplicationElementTheme.Default);
-        await ApplyCustomThemeAsync(false);
+        await ApplyCustomThemeCoreAsync(isInitializing: false, forceReapply: false, throwOnError: false, allowReuseAppliedCustomTheme: true);
         ApplyBackdrop(currentBackdropType);
         UpdateSystemCaptionButtonColors();
     }

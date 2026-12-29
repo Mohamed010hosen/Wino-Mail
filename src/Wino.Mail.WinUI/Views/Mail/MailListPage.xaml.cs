@@ -784,6 +784,10 @@ public sealed partial class MailListPage : MailListPageAbstract,
             }
         }
 
+        if (requestVersion != _idleNavigationRequestVersion) return;
+        if (ViewModel.SelectedItemsCount != 0) return;
+        if (_isDetachedComposerActive) return;
+
         await Task.Delay(RENDERING_FRAME_RELEASE_DELAY_MS);
 
         if (requestVersion != _idleNavigationRequestVersion) return;

@@ -5,10 +5,12 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
+using CommunityToolkit.WinUI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -79,6 +81,10 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
     private bool _isReaderViewEnabled;
     private bool _isPoppedOut;
     private bool _areRetainedResourcesReleased;
+    private bool _idleCleanupPending;
+    private XamlRoot? _observedXamlRoot;
+    private bool? _observedHostVisibility;
+    private MailReaderSession? _pausedAnimatedImagesReader;
 
     public bool SupportsPopOut => ViewModel.PlatformCapabilities.AdditionalWindows && !_isPoppedOut;
     public bool IsReaderViewEnabled
@@ -246,6 +252,7 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
     async Task<MailRenderModel> IMailMessageReader.RenderAsync(MailMessageRenderRequest request, CancellationToken cancellationToken)
     {
         var renderVersion = Interlocked.Increment(ref _renderVersion);
+        _idleCleanupPending = false;
 
         Interlocked.Increment(ref _activeRenderCount);
 
@@ -263,6 +270,8 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
             if (IsStaleRender(renderVersion))
                 return renderModel;
 
+            ReapplyHostVisibility();
+
             // Personal build: the previous content has been disposed after the first frame swap.
             // Keep the current reader and its selection, release unused decoded resources.
             if (replacingMessage)
@@ -279,7 +288,8 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
         }
         finally
         {
-            Interlocked.Decrement(ref _activeRenderCount);
+            if (Interlocked.Decrement(ref _activeRenderCount) == 0)
+                await CompletePendingIdleCleanupAsync();
         }
     }
 
@@ -540,12 +550,44 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
         _intelligence.ForgetMailItem();
 
         if (Volatile.Read(ref _activeRenderCount) != 0)
+        {
+            _idleCleanupPending = true;
             return;
+        }
 
+        _idleCleanupPending = false;
         ResetReaderContentState();
         HideLinkTargetBar();
 
         await _messageReader.EnterIdleAsync();
+    }
+
+    private async Task CompletePendingIdleCleanupAsync()
+    {
+        if (!DispatcherQueue.HasThreadAccess)
+        {
+            await DispatcherQueue.EnqueueAsync(CompletePendingIdleCleanupAsync);
+            return;
+        }
+
+        if (!_idleCleanupPending
+            || _currentMailItem is not null
+            || !MailRendererHost.IsLoaded
+            || _isPoppedOut)
+            return;
+
+        _idleCleanupPending = false;
+        ResetReaderContentState();
+        HideLinkTargetBar();
+
+        try
+        {
+            await _messageReader.EnterIdleAsync();
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or COMException)
+        {
+            Log.Debug(ex, "Mail renderer was already disposed while preparing for idle.");
+        }
     }
 
     private void HideLinkTargetBar()
@@ -558,6 +600,8 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
 
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
+        _idleCleanupPending = false;
+
         // This page is moved, rather than discarded, when the reader is popped
         // out. Retain its renderer and render delegates for the new window.
         if (_isPoppedOut)
@@ -714,12 +758,102 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
         _readerPresentation.HighContrastChanged += ReaderPresentation_HighContrastChanged;
         _readerPresentation.StartWatching(MailRendererHost.XamlRoot);
         ApplyReaderPresentation();
+        AttachHostVisibilityWatcher();
     }
 
     private void MailRendererHost_Unloaded(object sender, RoutedEventArgs e)
     {
         _readerPresentation.StopWatching();
         _readerPresentation.HighContrastChanged -= ReaderPresentation_HighContrastChanged;
+        DetachHostVisibilityWatcher();
+    }
+
+    private void AttachHostVisibilityWatcher()
+    {
+        var root = MailRendererHost.XamlRoot;
+
+        if (!ReferenceEquals(_observedXamlRoot, root))
+        {
+            if (_observedXamlRoot is not null)
+                _observedXamlRoot.Changed -= MailRendererHost_XamlRootChanged;
+
+            _observedXamlRoot = root;
+
+            if (root is not null)
+                root.Changed += MailRendererHost_XamlRootChanged;
+        }
+
+        if (root is null)
+        {
+            _observedHostVisibility = null;
+            return;
+        }
+
+        _observedHostVisibility = root.IsHostVisible;
+        ApplyAnimatedImagesVisibility(root.IsHostVisible);
+    }
+
+    private void DetachHostVisibilityWatcher()
+    {
+        if (_observedXamlRoot is not null)
+            _observedXamlRoot.Changed -= MailRendererHost_XamlRootChanged;
+
+        _observedXamlRoot = null;
+        _observedHostVisibility = null;
+        RestorePausedAnimatedImages();
+    }
+
+    private void MailRendererHost_XamlRootChanged(XamlRoot sender, XamlRootChangedEventArgs args)
+    {
+        if (!ReferenceEquals(sender, _observedXamlRoot))
+            return;
+
+        var isHostVisible = sender.IsHostVisible;
+        if (_observedHostVisibility == isHostVisible)
+            return;
+
+        _observedHostVisibility = isHostVisible;
+        ApplyAnimatedImagesVisibility(isHostVisible);
+    }
+
+    private void ReapplyHostVisibility()
+    {
+        if (_observedXamlRoot is not { } root)
+            return;
+
+        _observedHostVisibility = root.IsHostVisible;
+        ApplyAnimatedImagesVisibility(root.IsHostVisible);
+    }
+
+    private void ApplyAnimatedImagesVisibility(bool isHostVisible)
+    {
+        if (isHostVisible)
+        {
+            RestorePausedAnimatedImages();
+            return;
+        }
+
+        var reader = _mailView.Reader;
+
+        if (_pausedAnimatedImagesReader is not null && !ReferenceEquals(_pausedAnimatedImagesReader, reader))
+            _pausedAnimatedImagesReader = null;
+
+        if (reader is { PlayAnimatedImages: true })
+        {
+            reader.PlayAnimatedImages = false;
+            _pausedAnimatedImagesReader = reader;
+        }
+    }
+
+    private void RestorePausedAnimatedImages()
+    {
+        if (_pausedAnimatedImagesReader is not { } pausedReader)
+            return;
+
+        if (ReferenceEquals(_mailView.Reader, pausedReader))
+            pausedReader.PlayAnimatedImages = true;
+
+        _pausedAnimatedImagesReader = null;
     }
 
     private void ReaderPresentation_HighContrastChanged(object? sender, EventArgs e) => ApplyReaderPresentation();
@@ -740,15 +874,22 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
     /// </summary>
     private void ApplyReadingPaneCardStyle()
     {
-        if (_preferencesService.IsFlatLayoutEnabled)
+        var isFlatLayoutEnabled = _preferencesService.IsFlatLayoutEnabled;
+        var translation = isFlatLayoutEnabled
+            ? System.Numerics.Vector3.Zero
+            : new System.Numerics.Vector3(0f, 0f, 20f);
+
+        if (ReaderHeaderCard.Translation != translation)
+            ReaderHeaderCard.Translation = translation;
+
+        if (isFlatLayoutEnabled)
         {
-            ReaderHeaderCard.Translation = System.Numerics.Vector3.Zero;
-            ReaderHeaderCard.Shadow = null;
+            if (ReaderHeaderCard.Shadow is not null)
+                ReaderHeaderCard.Shadow = null;
         }
-        else
+        else if (ReaderHeaderCard.Shadow is null)
         {
-            ReaderHeaderCard.Translation = new System.Numerics.Vector3(0f, 0f, 20f);
-            ReaderHeaderCard.Shadow ??= new Microsoft.UI.Xaml.Media.ThemeShadow();
+            ReaderHeaderCard.Shadow = new Microsoft.UI.Xaml.Media.ThemeShadow();
         }
     }
 

@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
@@ -41,6 +42,7 @@ public partial class WinoWindowManager : IWinoWindowManager
     private readonly HashSet<WindowEx> _visibleWindows = [];
     private DispatcherQueueTimer? _focusGraceTimer;
     private int _backgroundModeEpoch;
+    private CancellationTokenSource? _backgroundModeCancellation;
     private bool _isBackgroundResourceSavingEnabled;
     private bool _hiddenMode;
     private bool _syncTrimPending;
@@ -371,6 +373,8 @@ public partial class WinoWindowManager : IWinoWindowManager
         }
 
         var epoch = 0;
+        CancellationTokenSource? previousCancellation;
+        CancellationToken cancellationToken;
 
         lock (_syncLock)
         {
@@ -379,6 +383,11 @@ public partial class WinoWindowManager : IWinoWindowManager
                 (_isBackgroundResourceSavingEnabled && (allowVisible || _hiddenMode)))
                 return;
 
+            previousCancellation = _backgroundModeCancellation;
+            var cancellation = new CancellationTokenSource();
+            _backgroundModeCancellation = cancellation;
+            cancellationToken = cancellation.Token;
+
             _hiddenMode = !allowVisible;
             _syncTrimPending = false;
             _lastTrimTick = Environment.TickCount64;
@@ -386,29 +395,53 @@ public partial class WinoWindowManager : IWinoWindowManager
             epoch = ++_backgroundModeEpoch;
         }
 
+        CancelAndDispose(previousCancellation);
         CancelFocusGrace();
         _activity.SetActive(false);
         SetEfficiencyMode(true);
         // Trim decoded images on the UI thread. Trim does not construct a reader on a login launch.
         try { _mailEngine.Trim(MemoryTrimLevel.Low); }
         catch (Exception ex) { Log.Debug(ex, "Could not trim mail renderer caches."); }
-        ScheduleWorkingSetTrim(epoch, allowVisible);
+        ScheduleWorkingSetTrim(epoch, allowVisible, cancellationToken);
     }
 
     private void LeaveBackgroundResourceSavingMode()
     {
+        CancellationTokenSource? previousCancellation;
+
         lock (_syncLock)
         {
+            previousCancellation = _backgroundModeCancellation;
+            _backgroundModeCancellation = null;
             _backgroundModeEpoch++;
             _hiddenMode = false;
             _syncTrimPending = false;
             _isBackgroundResourceSavingEnabled = false;
         }
 
+        CancelAndDispose(previousCancellation);
         CancelFocusGrace();
         // Personal build: restore on every activation, even if another program changed our priority.
         SetEfficiencyMode(false);
         _activity.SetActive(true);
+    }
+
+    private static void CancelAndDispose(CancellationTokenSource? cancellation)
+    {
+        if (cancellation is null)
+            return;
+
+        try
+        {
+            cancellation.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        finally
+        {
+            cancellation.Dispose();
+        }
     }
 
     // Completion arrives on a worker thread. Coalesce bursts without polling or
@@ -420,23 +453,35 @@ public partial class WinoWindowManager : IWinoWindowManager
             if (!_hiddenMode || HasVisibleWindowsLocked())
                 return;
 
+            if (_backgroundModeCancellation is not { } cancellation)
+                return;
+
             _lastSyncTick = Environment.TickCount64;
             if (_syncTrimPending)
                 return;
 
             _syncTrimPending = true;
-            _ = TrimAfterSyncAsync(_backgroundModeEpoch);
+            var cancellationToken = cancellation.Token;
+            _ = TrimAfterSyncAsync(_backgroundModeEpoch, cancellationToken);
         }
     }
 
-    private async Task TrimAfterSyncAsync(int epoch)
+    private async Task TrimAfterSyncAsync(int epoch, CancellationToken cancellationToken)
     {
         const int quietMs = 15_000;
         const int cooldownMs = 300_000;
         var delay = Math.Max(quietMs, cooldownMs - (_lastSyncTick - _lastTrimTick));
         while (true)
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(delay)).ConfigureAwait(false);
+            try
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(delay), cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
             lock (_syncLock)
             {
                 if (epoch != _backgroundModeEpoch)
@@ -460,11 +505,18 @@ public partial class WinoWindowManager : IWinoWindowManager
         }
     }
 
-    private void ScheduleWorkingSetTrim(int epoch, bool allowVisible)
+    private void ScheduleWorkingSetTrim(int epoch, bool allowVisible, CancellationToken cancellationToken)
     {
         _ = Task.Run(async () =>
         {
-            await Task.Delay(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
 
             bool releaseShell;
             lock (_syncLock)
