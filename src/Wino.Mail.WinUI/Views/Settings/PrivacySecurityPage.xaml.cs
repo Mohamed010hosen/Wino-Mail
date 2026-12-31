@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -37,24 +38,26 @@ public sealed partial class PrivacySecurityPage : PrivacySecurityPageAbstract
 
     private void ImageProxySaveButton_Click(object sender, RoutedEventArgs e)
     {
-        var protocols = new string[3];
-        var entries = new string[3];
+        var protocolBoxes = new[] { ImageProxyProtocol1, ImageProxyProtocol2, ImageProxyProtocol3 };
+        var entryBoxes = new[] { ImageProxyEntry1, ImageProxyEntry2, ImageProxyEntry3 };
+        var protocols = new string[entryBoxes.Length];
+        var entries = new string[entryBoxes.Length];
+        var rowIndices = new int[entryBoxes.Length];
+        var populatedEntryBoxes = new PasswordBox[entryBoxes.Length];
         var count = 0;
 
-        foreach (var (protocolBox, entryBox) in new[]
+        for (var rowIndex = 0; rowIndex < entryBoxes.Length; rowIndex++)
         {
-            (ImageProxyProtocol1, ImageProxyEntry1),
-            (ImageProxyProtocol2, ImageProxyEntry2),
-            (ImageProxyProtocol3, ImageProxyEntry3)
-        })
-        {
+            var entryBox = entryBoxes[rowIndex];
             var entry = entryBox.Password.Trim();
 
             if (entry.Length == 0)
                 continue;
 
-            protocols[count] = GetImageProxyProtocol(protocolBox);
+            protocols[count] = GetImageProxyProtocol(protocolBoxes[rowIndex]);
             entries[count] = entry;
+            rowIndices[count] = rowIndex;
+            populatedEntryBoxes[count] = entryBox;
             count++;
         }
 
@@ -66,9 +69,19 @@ public sealed partial class PrivacySecurityPage : PrivacySecurityPageAbstract
 
         var protector = WinoApplication.Current.Services.GetRequiredService<ISecretProtector>();
 
-        if (!ImageProxySettings.TryEncode(protocols[..count], entries[..count], protector, out var encrypted))
+        if (!ImageProxySettings.TryEncode(protocols[..count], entries[..count], protector, out var encrypted, out var invalidIndex))
         {
-            ShowImageProxyFeedback(Translator.PrivateImageProxy_InvalidError);
+            if (invalidIndex >= 0 && invalidIndex < count)
+            {
+                var rowIndex = rowIndices[invalidIndex];
+                populatedEntryBoxes[invalidIndex].Focus(FocusState.Programmatic);
+                ShowImageProxyFeedback(string.Format(CultureInfo.CurrentCulture, Translator.PrivateImageProxy_InvalidRowError, rowIndex + 1));
+            }
+            else
+            {
+                ShowImageProxyFeedback(Translator.PrivateImageProxy_SaveError);
+            }
+
             return;
         }
 

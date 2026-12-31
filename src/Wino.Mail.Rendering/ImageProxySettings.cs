@@ -15,8 +15,12 @@ public static class ImageProxySettings
     private const int MaxProxies = 3;
 
     public static bool TryEncode(string[] protocols, string[] entries, ISecretProtector protector, out string encrypted)
+        => TryEncode(protocols, entries, protector, out encrypted, out _);
+
+    public static bool TryEncode(string[] protocols, string[] entries, ISecretProtector protector, out string encrypted, out int invalidIndex)
     {
         encrypted = string.Empty;
+        invalidIndex = -1;
 
         if (protocols is null || entries is null || protector is null)
             return false;
@@ -38,22 +42,32 @@ public static class ImageProxySettings
                 var entry = entries[i];
 
                 if ((protocol is not null && ContainsControl(protocol)) || (entry is not null && ContainsControl(entry)))
+                {
+                    invalidIndex = i;
                     return false;
+                }
 
                 if (string.IsNullOrWhiteSpace(protocol))
                 {
                     if (string.IsNullOrWhiteSpace(entry))
                         continue;
 
+                    invalidIndex = i;
                     return false;
                 }
 
                 if (string.IsNullOrWhiteSpace(entry))
+                {
+                    invalidIndex = i;
                     return false;
+                }
 
                 var proxy = ParseProxy(protocol, entry);
-                if (proxy is null || !keys.Add(proxy.Key))
+                if (proxy is null || !keys.Add(proxy.Line))
+                {
+                    invalidIndex = i;
                     return false;
+                }
 
                 lines.Add(proxy.Line);
             }
@@ -72,6 +86,7 @@ public static class ImageProxySettings
         catch (Exception)
         {
             encrypted = string.Empty;
+            invalidIndex = -1;
             return false;
         }
         finally
@@ -144,7 +159,7 @@ public static class ImageProxySettings
             var protocol = line[..separator];
             var entry = line[(separator + 1)..];
             var proxy = ParseProxy(protocol, entry);
-            if (proxy is null || !keys.Add(proxy.Key))
+            if (proxy is null || !keys.Add(proxy.Line))
                 return [];
 
             proxies.Add(proxy.Proxy);
@@ -226,7 +241,7 @@ public static class ImageProxySettings
         if (userName is not null && password is not null)
             proxy.Credentials = new NetworkCredential(userName, password);
 
-        return new ParsedProxy(proxy, line, address);
+        return new ParsedProxy(proxy, line);
     }
 
     private static bool IsValidHost(string host)
@@ -324,10 +339,9 @@ public static class ImageProxySettings
         return true;
     }
 
-    private sealed class ParsedProxy(WebProxy proxy, string line, string key)
+    private sealed class ParsedProxy(WebProxy proxy, string line)
     {
         public WebProxy Proxy { get; } = proxy;
         public string Line { get; } = line;
-        public string Key { get; } = key;
     }
 }

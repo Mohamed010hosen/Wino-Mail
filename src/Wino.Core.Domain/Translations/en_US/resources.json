@@ -7225,9 +7225,9 @@
   "VirtualFolderList_Synchronize": "Synchronize",
   "PrivateImageProxy_Title": "Private image proxies",
   "PrivateImageProxy_Description": "Route remote images through up to three trusted proxies, one per row. HTTPS (CONNECT) is recommended; HTTP and SOCKS5 may send credentials in clear text.",
-  "PrivateImageProxy_Details": "A proxy must deny private destinations. It can see destination hosts, and unique image URLs can reveal when you open a message. There is no direct fallback while a proxy is configured. Windows blocks all remote images, including Load once, until a proxy is configured. After changing proxies or the remote content mode, restart Wino, including the tray icon. Then choose Block trackers to show allowed images; Block all still blocks them. Mode changes are never automatic.",
+  "PrivateImageProxy_Details": "Use host:port:user:pass or host:port. HTTPS protects credentials. HTTP and SOCKS5 may expose them. Save replaces all entries. Restart Wino from the tray, then select Block trackers.",
   "PrivateImageProxy_StatusEmpty": "Not configured",
-  "PrivateImageProxy_StatusConfigured": "Configured",
+  "PrivateImageProxy_StatusConfigured": "Saved · entries hidden",
   "PrivateImageProxy_Proxy1": "Proxy 1",
   "PrivateImageProxy_Proxy2": "Proxy 2",
   "PrivateImageProxy_Proxy3": "Proxy 3",
@@ -7236,11 +7236,13 @@
   "PrivateImageProxy_ProtocolSocks5": "SOCKS5",
   "PrivateImageProxy_ProtocolNameFormat": "{0} protocol",
   "PrivateImageProxy_EntryNameFormat": "{0} address",
-  "PrivateImageProxy_EntryHint": "ip:port:user:pass (or host:port)",
+  "PrivateImageProxy_EntryHint": "host:port or host:port:user:pass",
   "PrivateImageProxy_ActionsHeader": "Save or clear",
   "PrivateImageProxy_ActionsDescription": "Save replaces the configured proxies and clears the boxes. Clear all removes them.",
   "PrivateImageProxy_Save": "Save",
   "PrivateImageProxy_Clear": "Clear all",
   "PrivateImageProxy_EmptyError": "Enter at least one proxy address before saving.",
-  "PrivateImageProxy_InvalidError": "Check the proxy addresses. Use ip:port:user:pass or host:port, with up to three different proxies."
+  "PrivateImageProxy_InvalidError": "Enter a hostname or IP, port and optional credentials in one row (host:port:user:pass). Choose the protocol separately. Do not repeat identical entries.",
+  "PrivateImageProxy_InvalidRowError": "Check row {0}. Enter a hostname or IP, port and optional credentials in one row (host:port:user:pass). Do not repeat identical entries.",
+  "PrivateImageProxy_SaveError": "Could not save the proxy settings. Try again."
 }
