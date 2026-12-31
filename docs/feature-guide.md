@@ -507,7 +507,7 @@ Last checked against `main` at `abf1ae3c7` (version 2.2.17). Anything marked `(u
   - "Links": "Remove tracking parameters from links", "Confirm before opening links", and "Open links in" (a browser per account).
   - "Always show the sender's address next to their name".
   - Junk always blocks all remote content.
-  - In a message, the shield button shows how many trackers were blocked and lists the sites they came from, with the tracking service when it is known. "Load once" loads the images but keeps trackers blocked (unless the mode is "Load everything"); "Load them once" loads the trackers too.
+  - In a message, the shield button shows how many trackers were blocked and lists the sites they came from, with the tracking service when it is known. On Windows, the shield popup also shows a protection summary that lists the blocked tracker hosts and the cleaned-link hosts with their counts. "Load once" loads the images but keeps trackers blocked (unless the mode is "Load everything"); "Load them once" loads the trackers too. On Windows, all remote images stay blocked, including with "Load once", until a private image proxy is configured.
 - **Where:** All platforms: Settings > Mail > Privacy & security, and > "Sender rules".
 - **Needs:** Nothing.
 - **Code:** `src/Wino.Mail.WinUI/Views/Settings/PrivacySecurityPage.xaml`, `src/Wino.Mail.WinUI/Views/Settings/RemoteContentRulesPage.xaml`
@@ -1185,6 +1185,13 @@ Last checked against `main` at `abf1ae3c7` (version 2.2.17). Anything marked `(u
 - **Where:** Windows only: Settings > Mail > Privacy & security > "Attachments".
 - **Needs:** Nothing.
 - **Code:** `src/Wino.Mail.WinUI/Views/Settings/PrivacySecurityPage.xaml`
+
+### Private image proxies (Windows)
+- **What:** "Private image proxies" under Settings > Mail > Privacy & security > "Remote content". Up to three trusted proxies can be configured. Each row has a protocol ("HTTPS", "HTTP" or "SOCKS5") and a password box for `ip:port:user:pass` or `host:port`. The password boxes never reveal or prefill saved values, accept up to 400 characters, and have no reveal button. "Save" replaces the stored proxies, "Clear all" removes them, and the expander shows "Configured" or "Not configured" with inline validation for empty or invalid input. The encrypted value is stored only on this device and is excluded from settings export, import and Wino Account sync.
+- **Behavior:** HTTPS (CONNECT) is recommended; HTTP and SOCKS5 may send credentials in clear text. A proxy must deny private destinations. It can see destination hosts, and unique image URLs can reveal when you open a message. There is no direct fallback while a proxy is configured. Windows blocks all remote images, including "Load once", until a proxy is configured. After changing proxies or the remote content mode, restart Wino, including the tray icon; no mode changes are automatic. Then choose "Block trackers" to show allowed images; "Block all" still blocks remote content.
+- **Where:** Windows only: Settings > Mail > Privacy & security > "Private image proxies".
+- **Needs:** A trusted proxy that denies private destinations.
+- **Code:** `src/Wino.Mail.WinUI/Views/Settings/PrivacySecurityPage.xaml`, `src/Wino.Mail.WinUI/Views/Settings/PrivacySecurityPage.xaml.cs`
 
 ### Privacy & security page
 - **What:** Remote content, sender rules, links, sender address display, read receipts and attachments in one place. There are also links to "Notification content", "Signatures & encryption" and Wino Intelligence privacy.

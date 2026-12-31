@@ -73,6 +73,7 @@ The [personal Windows mail controls](feature-guide.md#personal-windows-mail-cont
 | [Print and save a message](feature-guide.md#print-and-save-a-message) | Print, save as PDF or .eml, view source. | yes | yes | yes | yes | partial | yes |
 | [Open .eml files and mail links](feature-guide.md#open-eml-files-and-mail-links) | Open saved .eml files and mailto links. | yes | yes | ? | ? | ? | ? |
 | [Remote content and sender rules](feature-guide.md#remote-content-and-sender-rules) | Block remote content and trackers; per-sender rules. | yes | yes | yes | yes | yes | yes |
+| [Shield cleaned-link summary (Windows)](feature-guide.md#remote-content-and-sender-rules) | Shield popup lists blocked tracker hosts and cleaned-link hosts with counts. | yes | no | no | no | no | no |
 | [Read receipts](feature-guide.md#read-receipts) | Answer read receipt requests and choose a default. | yes | yes | yes | yes | yes | yes |
 | [Smart content in messages](feature-guide.md#smart-content-in-messages) | Booking cards, copy code, dates and clickable links. | partial | yes | partial | partial | partial | partial |
 | [AI details: codes, dates and names](feature-guide.md#ai-details-codes-dates-and-names) | On-demand AI extraction from the active message, verified against its text. | yes | no | no | no | no | no |
@@ -185,6 +186,7 @@ The [personal Windows mail controls](feature-guide.md#personal-windows-mail-cont
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [App lock](feature-guide.md#app-lock) | Unlock Wino with Windows Hello or a PIN. | yes | no | no | no | no | partial |
 | [Attachment safety (Windows)](feature-guide.md#attachment-safety-windows) | Scan attachments and warn about runnable files. | yes | no | no | no | no | no |
+| [Private image proxies (Windows)](feature-guide.md#private-image-proxies-windows) | Route remote images through up to three trusted proxies; images stay blocked until configured. | yes | no | no | no | no | no |
 | [Privacy & security page](feature-guide.md#privacy--security-page) | Privacy and security settings in one page. | yes | yes | yes | yes | yes | yes |
 | [Credential storage](feature-guide.md#credential-storage) | Passwords and tokens kept in the system's secure storage. | yes | yes | yes | yes | ? | yes |
 
