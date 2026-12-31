@@ -350,7 +350,7 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
         }
     }
 
-    private static ResolvedMailLink? CreateResolvedLink(ResolvedLink link, string? text)
+    private ResolvedMailLink? CreateResolvedLink(ResolvedLink link, string? text)
     {
         switch (link.Kind)
         {
@@ -363,7 +363,7 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
                         ? originalAddress
                         : null;
 
-                return new ResolvedMailLink(address, text, link.RemovedTrackingParameters, original);
+                return ViewModel.ResolveWebLink(address, text, original, link.RemovedTrackingParameters);
 
             // The operating system routes these to the registered mail and phone handlers, as before.
             case LinkKind.Mailto:
@@ -388,7 +388,7 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
         ReaderLinkTargetBar.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private static string GetLinkTargetText(ResolvedLink? link)
+    private string GetLinkTargetText(ResolvedLink? link)
     {
         if (link is null || link.Kind == LinkKind.Blocked)
             return string.Empty;
@@ -398,8 +398,24 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
             return string.Format(Translator.Reader_ProtectedLinkFormat, redirectTarget);
         }
 
-        var target = link.Kind == LinkKind.Web ? link.Effective : link.Original;
-        return target ?? string.Empty;
+        if (link.Kind != LinkKind.Web)
+            return link.Original ?? string.Empty;
+
+        return CleanWebTarget(link.Effective);
+    }
+
+    private string CleanWebTarget(string? target)
+    {
+        if (string.IsNullOrEmpty(target)
+            || !ViewModel.ShouldStripLinkTrackingParameters
+            || !Uri.TryCreate(target, UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            return target ?? string.Empty;
+        }
+
+        var resolved = ViewModel.ResolveWebLink(uri, null, null, 0);
+        return resolved.RemovedTrackingParameterCount == 0 ? target : resolved.Address.AbsoluteUri;
     }
 
     private void MailView_ContextMenuRequested(object? sender, ContextMenuRequest request)
@@ -427,7 +443,7 @@ public sealed partial class MailRenderingPage : MailRenderingPageAbstract,
                 Text = Translator.Reader_ContextMenu_CopyLink,
                 Icon = new ContextFlyoutIcon(WinoIconGlyphs.GetGlyph(WinoIconGlyph.Link)),
                 Command = ViewModel.CopyLinkCommand,
-                CommandParameter = request.LinkUrl,
+                CommandParameter = CleanWebTarget(request.LinkUrl),
                 AutomationId = "MailRenderingCopyLink"
             });
         }
