@@ -207,38 +207,60 @@
                 IsOn="{x:Bind ViewModel.PreferencesService.BlockRemoteFontsAndStylesheets, Mode=TwoWay}" />
         </controls:SettingsCard>
 
-        <controls:SettingsExpander
+        <Expander
+            HorizontalAlignment="Stretch"
+            HorizontalContentAlignment="Stretch"
+            VerticalAlignment="Top"
             AutomationProperties.AutomationId="PrivacySecurityImageProxyExpander"
-            Description="{x:Bind domain:Translator.PrivateImageProxy_Description, Mode=OneTime}"
-            Header="{x:Bind domain:Translator.PrivateImageProxy_Title, Mode=OneTime}"
             Loaded="ImageProxyExpander_Loaded">
-            <controls:SettingsExpander.HeaderIcon>
-                <coreControls:WinoFontIcon FontFamily="{ThemeResource WinoIconFontFamily}" Icon="Shield" />
-            </controls:SettingsExpander.HeaderIcon>
-            <TextBlock
-                x:Name="ImageProxyStatusTextBlock"
-                VerticalAlignment="Center"
-                AutomationProperties.AutomationId="PrivacySecurityImageProxyStatus"
-                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Text="{x:Bind domain:Translator.PrivateImageProxy_StatusEmpty, Mode=OneTime}" />
-            <controls:SettingsExpander.ItemsHeader>
-                <InfoBar
-                    AutomationProperties.AutomationId="PrivacySecurityImageProxyDetailsInfoBar"
-                    BorderThickness="0"
-                    CornerRadius="0"
-                    IsClosable="False"
-                    IsOpen="True"
-                    Message="{x:Bind domain:Translator.PrivateImageProxy_Details, Mode=OneTime}"
-                    Severity="Informational" />
-            </controls:SettingsExpander.ItemsHeader>
-            <controls:SettingsExpander.Items>
-                <controls:SettingsCard
-                    AutomationProperties.AutomationId="PrivacySecurityImageProxy1Card"
-                    Header="{x:Bind domain:Translator.PrivateImageProxy_Proxy1, Mode=OneTime}">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
+            <Expander.Header>
+                <Grid HorizontalAlignment="Stretch" ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        FontWeight="SemiBold"
+                        Text="{x:Bind domain:Translator.PrivateImageProxy_Title, Mode=OneTime}"
+                        TextWrapping="WrapWholeWords" />
+                    <TextBlock
+                        x:Name="ImageProxyStatusTextBlock"
+                        Grid.Column="1"
+                        VerticalAlignment="Center"
+                        AutomationProperties.AutomationId="PrivacySecurityImageProxyStatus"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="{x:Bind domain:Translator.PrivateImageProxy_StatusEmpty, Mode=OneTime}" />
+                </Grid>
+            </Expander.Header>
+            <Expander.Content>
+                <StackPanel Spacing="8">
+                    <TextBlock
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{ThemeResource CaptionTextBlockStyle}"
+                        Text="{x:Bind domain:Translator.PrivateImageProxy_Details, Mode=OneTime}"
+                        TextWrapping="Wrap" />
+                    <Grid ColumnSpacing="8" RowSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="110" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock
+                            Grid.Row="0"
+                            Grid.Column="0"
+                            VerticalAlignment="Center"
+                            Text="{x:Bind domain:Translator.PrivateImageProxy_Proxy1, Mode=OneTime}" />
                         <ComboBox
                             x:Name="ImageProxyProtocol1"
-                            Width="120"
+                            Grid.Row="0"
+                            Grid.Column="1"
+                            HorizontalAlignment="Stretch"
                             AutomationProperties.AutomationId="PrivacySecurityImageProxyProtocol1"
                             AutomationProperties.Name="{x:Bind winuiHelpers:XamlHelpers.FormatAutomationName(domain:Translator.PrivateImageProxy_ProtocolNameFormat, domain:Translator.PrivateImageProxy_Proxy1), Mode=OneTime}"
                             SelectedIndex="0">
@@ -248,21 +270,25 @@
                         </ComboBox>
                         <PasswordBox
                             x:Name="ImageProxyEntry1"
-                            MinWidth="300"
+                            Grid.Row="0"
+                            Grid.Column="2"
+                            MinWidth="0"
+                            HorizontalAlignment="Stretch"
                             AutomationProperties.AutomationId="PrivacySecurityImageProxyEntry1"
                             AutomationProperties.Name="{x:Bind winuiHelpers:XamlHelpers.FormatAutomationName(domain:Translator.PrivateImageProxy_EntryNameFormat, domain:Translator.PrivateImageProxy_Proxy1), Mode=OneTime}"
                             MaxLength="400"
                             PasswordRevealMode="Hidden"
                             PlaceholderText="{x:Bind domain:Translator.PrivateImageProxy_EntryHint, Mode=OneTime}" />
-                    </StackPanel>
-                </controls:SettingsCard>
-                <controls:SettingsCard
-                    AutomationProperties.AutomationId="PrivacySecurityImageProxy2Card"
-                    Header="{x:Bind domain:Translator.PrivateImageProxy_Proxy2, Mode=OneTime}">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock
+                            Grid.Row="1"
+                            Grid.Column="0"
+                            VerticalAlignment="Center"
+                            Text="{x:Bind domain:Translator.PrivateImageProxy_Proxy2, Mode=OneTime}" />
                         <ComboBox
                             x:Name="ImageProxyProtocol2"
-                            Width="120"
+                            Grid.Row="1"
+                            Grid.Column="1"
+                            HorizontalAlignment="Stretch"
                             AutomationProperties.AutomationId="PrivacySecurityImageProxyProtocol2"
                             AutomationProperties.Name="{x:Bind winuiHelpers:XamlHelpers.FormatAutomationName(domain:Translator.PrivateImageProxy_ProtocolNameFormat, domain:Translator.PrivateImageProxy_Proxy2), Mode=OneTime}"
                             SelectedIndex="0">
@@ -272,21 +298,25 @@
                         </ComboBox>
                         <PasswordBox
                             x:Name="ImageProxyEntry2"
-                            MinWidth="300"
+                            Grid.Row="1"
+                            Grid.Column="2"
+                            MinWidth="0"
+                            HorizontalAlignment="Stretch"
                             AutomationProperties.AutomationId="PrivacySecurityImageProxyEntry2"
                             AutomationProperties.Name="{x:Bind winuiHelpers:XamlHelpers.FormatAutomationName(domain:Translator.PrivateImageProxy_EntryNameFormat, domain:Translator.PrivateImageProxy_Proxy2), Mode=OneTime}"
                             MaxLength="400"
                             PasswordRevealMode="Hidden"
                             PlaceholderText="{x:Bind domain:Translator.PrivateImageProxy_EntryHint, Mode=OneTime}" />
-                    </StackPanel>
-                </controls:SettingsCard>
-                <controls:SettingsCard
-                    AutomationProperties.AutomationId="PrivacySecurityImageProxy3Card"
-                    Header="{x:Bind domain:Translator.PrivateImageProxy_Proxy3, Mode=OneTime}">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock
+                            Grid.Row="2"
+                            Grid.Column="0"
+                            VerticalAlignment="Center"
+                            Text="{x:Bind domain:Translator.PrivateImageProxy_Proxy3, Mode=OneTime}" />
                         <ComboBox
                             x:Name="ImageProxyProtocol3"
-                            Width="120"
+                            Grid.Row="2"
+                            Grid.Column="1"
+                            HorizontalAlignment="Stretch"
                             AutomationProperties.AutomationId="PrivacySecurityImageProxyProtocol3"
                             AutomationProperties.Name="{x:Bind winuiHelpers:XamlHelpers.FormatAutomationName(domain:Translator.PrivateImageProxy_ProtocolNameFormat, domain:Translator.PrivateImageProxy_Proxy3), Mode=OneTime}"
                             SelectedIndex="0">
@@ -296,42 +326,38 @@
                         </ComboBox>
                         <PasswordBox
                             x:Name="ImageProxyEntry3"
-                            MinWidth="300"
+                            Grid.Row="2"
+                            Grid.Column="2"
+                            MinWidth="0"
+                            HorizontalAlignment="Stretch"
                             AutomationProperties.AutomationId="PrivacySecurityImageProxyEntry3"
                             AutomationProperties.Name="{x:Bind winuiHelpers:XamlHelpers.FormatAutomationName(domain:Translator.PrivateImageProxy_EntryNameFormat, domain:Translator.PrivateImageProxy_Proxy3), Mode=OneTime}"
                             MaxLength="400"
                             PasswordRevealMode="Hidden"
                             PlaceholderText="{x:Bind domain:Translator.PrivateImageProxy_EntryHint, Mode=OneTime}" />
+                    </Grid>
+                    <StackPanel HorizontalAlignment="Left" Orientation="Horizontal" Spacing="8">
+                        <Button
+                            AutomationProperties.AutomationId="PrivacySecurityImageProxySaveButton"
+                            Click="ImageProxySaveButton_Click"
+                            Content="{x:Bind domain:Translator.PrivateImageProxy_Save, Mode=OneTime}"
+                            Style="{StaticResource AccentButtonStyle}" />
+                        <Button
+                            AutomationProperties.AutomationId="PrivacySecurityImageProxyClearButton"
+                            Click="ImageProxyClearButton_Click"
+                            Content="{x:Bind domain:Translator.PrivateImageProxy_Clear, Mode=OneTime}" />
                     </StackPanel>
-                </controls:SettingsCard>
-                <controls:SettingsCard
-                    AutomationProperties.AutomationId="PrivacySecurityImageProxyActionsCard"
-                    Description="{x:Bind domain:Translator.PrivateImageProxy_ActionsDescription, Mode=OneTime}"
-                    Header="{x:Bind domain:Translator.PrivateImageProxy_ActionsHeader, Mode=OneTime}">
-                    <StackPanel Spacing="8">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button
-                                AutomationProperties.AutomationId="PrivacySecurityImageProxySaveButton"
-                                Click="ImageProxySaveButton_Click"
-                                Content="{x:Bind domain:Translator.PrivateImageProxy_Save, Mode=OneTime}"
-                                Style="{StaticResource AccentButtonStyle}" />
-                            <Button
-                                AutomationProperties.AutomationId="PrivacySecurityImageProxyClearButton"
-                                Click="ImageProxyClearButton_Click"
-                                Content="{x:Bind domain:Translator.PrivateImageProxy_Clear, Mode=OneTime}" />
-                        </StackPanel>
-                        <TextBlock
-                            x:Name="ImageProxyFeedbackTextBlock"
-                            AutomationProperties.AutomationId="PrivacySecurityImageProxyFeedback"
-                            AutomationProperties.LiveSetting="Polite"
-                            Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-                            Style="{ThemeResource CaptionTextBlockStyle}"
-                            TextWrapping="WrapWholeWords"
-                            Visibility="Collapsed" />
-                    </StackPanel>
-                </controls:SettingsCard>
-            </controls:SettingsExpander.Items>
-        </controls:SettingsExpander>
+                    <TextBlock
+                        x:Name="ImageProxyFeedbackTextBlock"
+                        AutomationProperties.AutomationId="PrivacySecurityImageProxyFeedback"
+                        AutomationProperties.LiveSetting="Polite"
+                        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                        Style="{ThemeResource CaptionTextBlockStyle}"
+                        TextWrapping="Wrap"
+                        Visibility="Collapsed" />
+                </StackPanel>
+            </Expander.Content>
+        </Expander>
 
         <!--  Exceptions  -->
         <TextBlock
