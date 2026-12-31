@@ -28,6 +28,8 @@ public class MailRenderModel
     /// </summary>
     public List<BlockedRemoteResource> BlockedResources { get; } = [];
 
+    public List<string> CleanedLinkHosts { get; set; } = [];
+
     /// <summary>
     /// Remote image references in the message before purification, blocked or not.
     /// Zero when the HTML was not parsed (Load everything with styles on).

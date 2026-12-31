@@ -358,6 +358,12 @@ public partial class PreferencesService(IConfigurationService configurationServi
 
     public bool BlockRemoteFontsAndStylesheets { get => _configurationService.Get(nameof(BlockRemoteFontsAndStylesheets), true); set => SetPropertyAndSave(nameof(BlockRemoteFontsAndStylesheets), value); }
 
+    public string ImageProxyEndpoints
+    {
+        get => _configurationService.Get(nameof(ImageProxyEndpoints), string.Empty);
+        set => SetPropertyAndSave(nameof(ImageProxyEndpoints), value);
+    }
+
     public bool ConfirmBeforeOpeningLinks
     {
         get => _configurationService.Get(nameof(ConfirmBeforeOpeningLinks), false);

@@ -374,6 +374,14 @@
                                     </Grid>
 
                                     <TextBlock
+                                        AutomationProperties.AutomationId="MailRenderingPrivacyProtectionSummary"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Style="{StaticResource CaptionTextBlockStyle}"
+                                        Text="{x:Bind ViewModel.ProtectionSummary, Mode=OneWay}"
+                                        TextWrapping="Wrap"
+                                        Visibility="{x:Bind ViewModel.HasProtectionSummary, Mode=OneWay}" />
+
+                                    <TextBlock
                                         AutomationProperties.AutomationId="MailRenderingPrivacyDetailLine"
                                         Text="{x:Bind ViewModel.PrivacyDetailLine, Mode=OneWay}"
                                         TextWrapping="Wrap"
@@ -752,7 +760,8 @@
                             HorizontalAlignment="Right"
                             AutomationProperties.AutomationId="RemoteContentJunkLoadOnceButton"
                             Command="{x:Bind ViewModel.LoadOnceCommand}"
-                            Content="{x:Bind domain:Translator.Reader_Privacy_LoadOnce, Mode=OneTime}" />
+                            Content="{x:Bind domain:Translator.Reader_Privacy_LoadOnce, Mode=OneTime}"
+                            Visibility="{x:Bind ViewModel.CanLoadOnce, Mode=OneWay}" />
                     </InfoBar.ActionButton>
                 </InfoBar>
 
@@ -773,7 +782,8 @@
                                 <Button
                                     AutomationProperties.AutomationId="RemoteContentRuleLoadOnceButton"
                                     Command="{x:Bind ViewModel.LoadOnceCommand}"
-                                    Content="{x:Bind domain:Translator.Reader_Privacy_LoadOnce, Mode=OneTime}" />
+                                    Content="{x:Bind domain:Translator.Reader_Privacy_LoadOnce, Mode=OneTime}"
+                                    Visibility="{x:Bind ViewModel.CanLoadOnce, Mode=OneWay}" />
                                 <Button
                                     AutomationProperties.AutomationId="RemoteContentRuleEditButton"
                                     Click="EditSenderRule_Click"
