@@ -17,8 +17,8 @@ internal sealed class PrivateImageFetcher : IResourceFetcher, IRedirectCheckingF
 {
     private const int MaxConcurrentRequests = 4;
     private const long MaxResponseBytes = 5L * 1024 * 1024;
-    private static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(2);
-    private static readonly TimeSpan TotalTimeout = TimeSpan.FromSeconds(6);
+    private static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan TotalTimeout = TimeSpan.FromSeconds(15);
     private static readonly string[] ReservedTlds =
     [
         "localhost",
