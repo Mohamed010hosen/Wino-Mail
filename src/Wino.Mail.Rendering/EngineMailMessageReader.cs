@@ -29,7 +29,6 @@ namespace Wino.Mail.Rendering;
 /// </summary>
 public sealed partial class EngineMailMessageReader : IMailMessageReader, IMailMessageFinder
 {
-    private static readonly TimeSpan FirstFrameTimeout = TimeSpan.FromMilliseconds(750);
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     private readonly IMailView _view;
@@ -39,6 +38,7 @@ public sealed partial class EngineMailMessageReader : IMailMessageReader, IMailM
     private readonly Func<bool> _shouldStripTrackingParameters;
 
     private MimeMailContent? _content;
+    private IMailContent? _displayContent;
     private MimeMessage? _message;
     private ReaderLoadOptions? _loadOptions;
     private string _accessibleText = string.Empty;
@@ -191,10 +191,28 @@ public sealed partial class EngineMailMessageReader : IMailMessageReader, IMailM
         var accessibleText = _accessibleText;
         Exception? contentError = null;
         MailLoadResult result;
+        var loadOptions = CreateLoadOptions(options, content is not null && !_isVariantShown);
+        var user = loadOptions.User ?? throw new InvalidOperationException("Missing reader adjustments.");
+        var policy = loadOptions.Policy ?? throw new InvalidOperationException("Missing reader policy.");
+        var stripTracking = user.StripTrackingParameters == true;
+        var blockAll = user.RemoteContent == RemoteContentMode.BlockAll;
+        var linkPolicy = policy.Links with { StripTrackingParameters = true, UnwrapRedirectsOnActivation = true };
+        var cleanedLinkHosts = new List<string>();
+        IMailContent? displayContent = null;
 
         if (content is not null)
         {
-            result = await _view.LoadAsync(content, CreateLoadOptions(options, !_isVariantShown), cancellationToken);
+            var originalContent = content;
+
+            IMailContent LoadDisplayContent(CancellationToken workerToken)
+            {
+                var candidate = CreateDisplayContent(originalContent, stripTracking, blockAll, linkPolicy, workerToken, out var links);
+                cleanedLinkHosts = links;
+                displayContent = ReferenceEquals(candidate, originalContent) ? null : candidate;
+                return candidate;
+            }
+
+            result = await _view.LoadAsync(LoadDisplayContent, loadOptions, cancellationToken);
         }
         else
         {
@@ -205,10 +223,14 @@ public sealed partial class EngineMailMessageReader : IMailMessageReader, IMailM
             {
                 try
                 {
-                    content = MimeMailContent.Create(message, contentOptions);
+                    var created = MimeMailContent.Create(message, contentOptions);
+                    content = created;
                     workerToken.ThrowIfCancellationRequested();
-                    accessibleText = GetAccessibleText(message, content);
-                    return content;
+                    accessibleText = GetAccessibleText(message, created);
+                    var candidate = CreateDisplayContent(created, stripTracking, blockAll, linkPolicy, workerToken, out var links);
+                    cleanedLinkHosts = links;
+                    displayContent = ReferenceEquals(candidate, created) ? null : candidate;
+                    return candidate;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -217,7 +239,7 @@ public sealed partial class EngineMailMessageReader : IMailMessageReader, IMailM
                 }
             }
 
-            result = await _view.LoadAsync(CreateContent, CreateLoadOptions(options, false), cancellationToken);
+            result = await _view.LoadAsync(CreateContent, loadOptions, cancellationToken);
         }
 
         var loadMilliseconds = stopwatch.Elapsed.TotalMilliseconds;
@@ -248,6 +270,7 @@ public sealed partial class EngineMailMessageReader : IMailMessageReader, IMailM
             _content = content;
         }
 
+        _displayContent = displayContent;
         _message = message;
         _shownVersion = version;
         _accessibleText = accessibleText;
@@ -263,11 +286,10 @@ public sealed partial class EngineMailMessageReader : IMailMessageReader, IMailM
         // The view creates its reader session with the first load, so a view that showed nothing before is watched now.
         WatchInsights();
 
-        var firstFrameMilliseconds = await firstFrame.WaitAsync(FirstFrameTimeout);
-
-        LogRender(request.MimePath, result, content, loadMilliseconds, firstFrameMilliseconds);
+        LogRender(request.MimePath, result, content, loadMilliseconds, firstFrame.ElapsedMilliseconds);
 
         var model = CreateRenderModel(options, content.Analysis, result, accessibleText);
+        model.CleanedLinkHosts = cleanedLinkHosts;
         EndTrackerReport(model, result.Trackers);
         return model;
     }
@@ -293,10 +315,11 @@ public sealed partial class EngineMailMessageReader : IMailMessageReader, IMailM
     /// <summary>Puts the loaded message back after <see cref="ShowHtmlVariantAsync"/>.</summary>
     public async Task ShowOriginalAsync()
     {
-        if (!_isVariantShown || _content is not { } content || _loadOptions is not { } loadOptions)
+        if (!_isVariantShown || _content is not { } originalContent || _loadOptions is not { } loadOptions)
             return;
 
         var version = Volatile.Read(ref _loadVersion);
+        IMailContent content = _displayContent ?? originalContent;
 
         await _view.LoadAsync(content, loadOptions with { Mode = ToRenderMode(_isReaderView), Presentation = _presentation.CreateOptions() });
 
@@ -371,6 +394,7 @@ public sealed partial class EngineMailMessageReader : IMailMessageReader, IMailM
 
         BeginTrackerReport();
 
+        _displayContent = null;
         _content?.Dispose();
         _content = null;
         _message = null;
@@ -481,7 +505,7 @@ public sealed partial class EngineMailMessageReader : IMailMessageReader, IMailM
     {
         private readonly IMailView _view;
         private readonly Stopwatch _stopwatch;
-        private readonly TaskCompletionSource<double> _frame = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private double _elapsedMilliseconds = -1;
 
         public FirstFrameWatch(IMailView view, Stopwatch stopwatch)
         {
@@ -490,16 +514,10 @@ public sealed partial class EngineMailMessageReader : IMailMessageReader, IMailM
             _view.FrameRendered += OnFrameRendered;
         }
 
-        private void OnFrameRendered(object? sender, EventArgs e) => _frame.TrySetResult(_stopwatch.Elapsed.TotalMilliseconds);
+        public double ElapsedMilliseconds => Volatile.Read(ref _elapsedMilliseconds);
 
-        public async Task<double> WaitAsync(TimeSpan timeout)
-        {
-            if (!_frame.Task.IsCompleted && !_view.IsAttached)
-                return -1;
-
-            var finished = await Task.WhenAny(_frame.Task, Task.Delay(timeout));
-            return ReferenceEquals(finished, _frame.Task) ? _frame.Task.Result : -1;
-        }
+        private void OnFrameRendered(object? sender, EventArgs e)
+            => Interlocked.CompareExchange(ref _elapsedMilliseconds, _stopwatch.Elapsed.TotalMilliseconds, -1);
 
         public void Dispose() => _view.FrameRendered -= OnFrameRendered;
     }
