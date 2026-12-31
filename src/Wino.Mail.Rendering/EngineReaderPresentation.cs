@@ -47,15 +47,49 @@ public sealed class EngineReaderPresentation
 
     public void SetTypography(string? fontFamily, double fontSize)
     {
-        var family = fontFamily ?? string.Empty;
-        var comma = family.IndexOf(',', StringComparison.Ordinal);
-        if (comma >= 0)
-            family = family[..comma];
-
-        family = family.Trim().Trim('"', '\'');
-        FontFamily = family.Length == 0 ? DefaultFontFamily : family;
+        FontFamily = ResolveFontFamily(fontFamily);
         FontSizePx = fontSize is > 0 and < 200 ? (float)fontSize : DefaultFontSizePx;
     }
+
+    private static string ResolveFontFamily(string? fontFamily)
+    {
+        var isWindows = OperatingSystem.IsWindows();
+        string? fallback = null;
+
+        foreach (var part in (fontFamily ?? string.Empty).Split(',', StringSplitOptions.TrimEntries))
+        {
+            var family = part.Trim().Trim('"', '\'').Trim();
+            if (family.Length == 0)
+                continue;
+
+            var key = family.ToLowerInvariant();
+            if (isWindows && key == "helvetica neue")
+            {
+                fallback ??= "Segoe UI";
+                continue;
+            }
+
+            if (key is "serif" or "sans-serif" or "monospace" or "cursive" or "fantasy"
+                or "system-ui" or "-apple-system" or "blinkmacsystemfont"
+                or "ui-serif" or "ui-sans-serif" or "ui-monospace" or "ui-rounded"
+                or "emoji" or "math" or "fangsong")
+            {
+                fallback ??= isWindows ? MapWindowsFont(key) : family;
+                continue;
+            }
+
+            return family;
+        }
+
+        return fallback ?? DefaultFontFamily;
+    }
+
+    private static string MapWindowsFont(string family) => family switch
+    {
+        "serif" => "Georgia",
+        "monospace" => "Consolas",
+        _ => "Segoe UI"
+    };
 
     // Found dates are marked like Outlook marks them: a dashed blue line, which reads as neither a link nor a spelling mark.
     private static readonly Rgba FoundItemLineLight = new(15, 108, 189, 255);
@@ -66,6 +100,14 @@ public sealed class EngineReaderPresentation
         IsDark = IsDark,
         Method = Method,
         ForcedColors = IsHighContrast,
+        Adaptive = IsDark && !IsHighContrast && Method == DarkModeMethod.Adaptive
+            ? new AdaptiveColorOptions
+            {
+                MinimumContrast = 5.5f,
+                ReplacedBackdropContrast = 6f,
+                KeepImageBackdrop = true
+            }
+            : AdaptiveColorOptions.Default,
         HighlightUnderlineColor = IsDark ? FoundItemLineDark : FoundItemLineLight,
         HighlightUnderlineDashed = true
     };

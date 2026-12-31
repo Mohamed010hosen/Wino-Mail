@@ -39,6 +39,8 @@ public partial class PrivacySecurityPageViewModel : CoreBaseViewModel,
     private readonly IAccountService _accountService;
     private readonly ISettingsCatalog _settingsCatalog;
 
+    private bool _isLoadingMode;
+
     public IPreferencesService PreferencesService { get; }
 
     /// <summary>The three mode cards in display order; exactly one has <see cref="RemoteContentModeOption.IsSelected"/>.</summary>
@@ -173,8 +175,11 @@ public partial class PrivacySecurityPageViewModel : CoreBaseViewModel,
         _accountService = accountService;
         _settingsCatalog = settingsCatalog;
 
-        ModeOptions = RemoteContentModeOption.CreateAll(mode => SelectedMode = mode);
-        SelectedMode = preferencesService.RemoteContentMode;
+        var modeOptions = RemoteContentModeOption.CreateAll(mode => SelectedMode = mode);
+        ModeOptions = OperatingSystem.IsWindows()
+            ? Array.FindAll(modeOptions, option => option.Mode != RemoteContentMode.LoadEverything)
+            : modeOptions;
+        LoadSelectedMode();
         SyncModeOptions();
     }
 
@@ -185,7 +190,7 @@ public partial class PrivacySecurityPageViewModel : CoreBaseViewModel,
         // The reader's "Don't ask again" changes this while the page is not shown.
         SelectedReadReceiptIndex = Math.Max(0, Array.IndexOf(ReadReceiptModes, PreferencesService.ReadReceiptResponseMode));
 
-        SelectedMode = PreferencesService.RemoteContentMode;
+        LoadSelectedMode();
         OnPropertyChanged(nameof(NotificationContentText));
 
         _ = LoadRuleCountAsync();
@@ -210,10 +215,28 @@ public partial class PrivacySecurityPageViewModel : CoreBaseViewModel,
 
     partial void OnSelectedModeChanged(RemoteContentMode value)
     {
-        if (PreferencesService.RemoteContentMode != value)
+        if (!_isLoadingMode && PreferencesService.RemoteContentMode != value)
             PreferencesService.RemoteContentMode = value;
 
         SyncModeOptions();
+    }
+
+    private void LoadSelectedMode()
+    {
+        var mode = PreferencesService.RemoteContentMode;
+        if (OperatingSystem.IsWindows() && mode == RemoteContentMode.LoadEverything)
+            mode = RemoteContentMode.BlockTrackers;
+
+        _isLoadingMode = true;
+
+        try
+        {
+            SelectedMode = mode;
+        }
+        finally
+        {
+            _isLoadingMode = false;
+        }
     }
 
     private void SyncModeOptions()
@@ -232,7 +255,7 @@ public partial class PrivacySecurityPageViewModel : CoreBaseViewModel,
                 _logger.RefreshLoggingLevel();
                 break;
             case nameof(IPreferencesService.RemoteContentMode):
-                _ = ExecuteUIThread(() => SelectedMode = PreferencesService.RemoteContentMode);
+                _ = ExecuteUIThread(LoadSelectedMode);
                 break;
             case nameof(IPreferencesService.StripLinkTrackingParameters):
                 _ = ExecuteUIThread(() =>

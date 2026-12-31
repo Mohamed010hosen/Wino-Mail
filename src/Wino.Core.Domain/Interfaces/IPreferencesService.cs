@@ -452,6 +452,11 @@ public interface IPreferencesService : INotifyPropertyChanged
     bool BlockRemoteFontsAndStylesheets { get; set; }
 
     /// <summary>
+    /// Setting: Encrypted private image proxy endpoints. Empty disables the proxy. Local to this device.
+    /// </summary>
+    string ImageProxyEndpoints { get; set; }
+
+    /// <summary>
     /// Setting: Show the destination of a link and ask before opening it.
     /// </summary>
     bool ConfirmBeforeOpeningLinks { get; set; }

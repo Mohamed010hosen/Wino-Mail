@@ -19,6 +19,7 @@ public class RemoteContentPolicyService : IRemoteContentPolicyService
     private readonly IPreferencesService _preferencesService;
     private readonly IContactService _contactService;
     private readonly IRecipientHistoryService _recipientHistoryService;
+    private readonly bool _hadImageProxyAtStartup;
     private readonly ILogger _logger = Log.ForContext<RemoteContentPolicyService>();
 
     public RemoteContentPolicyService(IRemoteContentRuleStore ruleStore,
@@ -32,6 +33,7 @@ public class RemoteContentPolicyService : IRemoteContentPolicyService
         _preferencesService = preferencesService;
         _contactService = contactService;
         _recipientHistoryService = recipientHistoryService;
+        _hadImageProxyAtStartup = !string.IsNullOrWhiteSpace(_preferencesService.ImageProxyEndpoints);
     }
 
     public async Task<RemoteContentDecision> ResolveAsync(MailCopy? mail, MimeMessage message, string? filePath = null)
@@ -41,8 +43,25 @@ public class RemoteContentPolicyService : IRemoteContentPolicyService
         var senderAddress = message.From?.Mailboxes.FirstOrDefault()?.Address?.Trim() ?? string.Empty;
         var senderDomain = RemoteContentRulePattern.GetDomain(senderAddress);
 
+        var isWindows = OperatingSystem.IsWindows();
+
         RemoteContentDecision Decide(RemoteContentMode mode, RemoteContentDecisionReason reason, RemoteContentSenderRule? rule = null)
-            => new(mode, reason, rule, senderAddress, senderDomain);
+        {
+            if (isWindows && mode == RemoteContentMode.LoadEverything)
+                mode = RemoteContentMode.BlockTrackers;
+
+            return new(mode, reason, rule, senderAddress, senderDomain);
+        }
+
+        if (isWindows
+            && (!_hadImageProxyAtStartup || string.IsNullOrWhiteSpace(_preferencesService.ImageProxyEndpoints)))
+        {
+            var reason = mail?.AssignedFolder?.RoleInMailbox == SpecialFolderType.Junk
+                ? RemoteContentDecisionReason.Junk
+                : RemoteContentDecisionReason.Mode;
+
+            return Decide(RemoteContentMode.BlockAll, reason);
+        }
 
         Guid? sessionId = mail != null
             ? mail.UniqueId

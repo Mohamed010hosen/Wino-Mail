@@ -78,6 +78,13 @@ public partial class MailRenderingPageViewModel
     [NotifyPropertyChangedFor(nameof(HasPrivacyDetailLine))]
     public partial string PrivacyDetailLine { get; set; } = string.Empty;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasProtectionSummary))]
+    public partial string ProtectionSummary { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial bool CanLoadOnce { get; set; } = true;
+
     /// <summary>Message of the withheld bar, including the note that the sender can't tell.</summary>
     [ObservableProperty]
     public partial string WithheldBarMessage { get; set; } = string.Empty;
@@ -94,6 +101,8 @@ public partial class MailRenderingPageViewModel
     public bool HasPrivacyDecision => CurrentDecision != null;
     public bool HasPrivacyBlockedHosts => PrivacyBlockedHosts.Count > 0;
     public bool HasPrivacyDetailLine => !string.IsNullOrEmpty(PrivacyDetailLine);
+    public bool HasProtectionSummary => !string.IsNullOrEmpty(ProtectionSummary);
+    private bool IsImageProxyMissing => OperatingSystem.IsWindows() && string.IsNullOrWhiteSpace(PreferencesService.ImageProxyEndpoints);
     public bool IsPrivacyCountVisible => BlockedTrackerCount > 0 &&
         (PrivacyState == PrivacyButtonState.Count || PrivacyState == PrivacyButtonState.Blocked);
     public bool IsRemoteContentBarVisible => IsRemoteContentWithheld || IsJunkBlocked || IsSenderBlockedByRule;
@@ -111,7 +120,7 @@ public partial class MailRenderingPageViewModel
 
             var senderAddress = message.From?.Mailboxes.FirstOrDefault()?.Address ?? string.Empty;
             return new RemoteContentDecision(
-                isJunk ? RemoteContentMode.BlockAll : PreferencesService.RemoteContentMode,
+                isJunk || OperatingSystem.IsWindows() ? RemoteContentMode.BlockAll : PreferencesService.RemoteContentMode,
                 isJunk ? RemoteContentDecisionReason.Junk : RemoteContentDecisionReason.Mode,
                 null,
                 senderAddress,
@@ -144,6 +153,8 @@ public partial class MailRenderingPageViewModel
         PrivacyPolicyLine = string.Empty;
         PrivacyReasonLine = string.Empty;
         PrivacyDetailLine = string.Empty;
+        ProtectionSummary = string.Empty;
+        CanLoadOnce = !IsImageProxyMissing;
         WithheldBarMessage = string.Empty;
         RuleBarTitle = string.Empty;
         RuleBarMessage = string.Empty;
@@ -189,6 +200,7 @@ public partial class MailRenderingPageViewModel
             _ => string.Format(Translator.Reader_Privacy_PolicyTrackersBlockedCount, blockedTrackerCount)
         };
         var hosts = blocked.Select(r => r.Host).Where(h => !string.IsNullOrEmpty(h)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var trackerHosts = report != null ? GetBlockedTrackerHosts(report) : GroupBlockedHosts(trackers);
         var rule = isTransient || decision.Reason is not (RemoteContentDecisionReason.AddressRule or RemoteContentDecisionReason.DomainRule)
             ? null
             : decision.Rule;
@@ -200,9 +212,7 @@ public partial class MailRenderingPageViewModel
         BlockedResources = blocked;
         BlockedResourceCount = blocked.Count;
         BlockedTrackerCount = blockedTrackerCount;
-        PrivacyBlockedHosts = mode != RemoteContentMode.BlockTrackers
-            ? []
-            : report != null ? GetBlockedTrackerHosts(report) : GroupBlockedHosts(trackers);
+        PrivacyBlockedHosts = mode != RemoteContentMode.BlockTrackers ? [] : trackerHosts;
 
         IsJunkBlocked = isJunk && mode == RemoteContentMode.BlockAll;
         IsSenderBlockedByRule = !IsJunkBlocked && mode == RemoteContentMode.BlockAll && rule?.Policy == RemoteContentSenderPolicy.Block;
@@ -234,8 +244,12 @@ public partial class MailRenderingPageViewModel
             _ => Translator.Reader_Privacy_PolicyRemoteContentBlocked
         };
 
-        PrivacyReasonLine = GetReasonLine(decision, mode, blockedTrackerCount);
+        PrivacyReasonLine = IsImageProxyMissing
+            ? Translator.Reader_Privacy_ReasonNoImageProxy
+            : GetReasonLine(decision, mode, blockedTrackerCount);
         PrivacyDetailLine = GetDetailLine(decision, mode, isJunk, isTransient, renderModel.RemoteImageCount, blockedImageCount, blockedTrackerCount, loadedTrackerCount, hosts);
+        ProtectionSummary = GetProtectionSummary(renderModel.CleanedLinkHosts, blockedTrackerCount, trackerHosts);
+        CanLoadOnce = !IsImageProxyMissing;
 
         var withheldMessage = hosts.Count == 1
             ? string.Format(Translator.Reader_Privacy_WithheldMessageOneSite, blocked.Count)
@@ -364,6 +378,33 @@ public partial class MailRenderingPageViewModel
             _ => string.Format(Translator.Reader_Privacy_ListAnd, string.Join(", ", shown.Take(shown.Count - 1)), shown[^1])
         };
     }
+
+    private static string GetProtectionSummary(List<string> cleanedLinkHosts, int blockedTrackerCount, List<PrivacyBlockedHost> trackerHosts)
+    {
+        var lines = new List<string>();
+
+        if (blockedTrackerCount > 0)
+        {
+            var hosts = FormatProtectionHostList(trackerHosts.Select(static host => (host.Host, host.Count)));
+            var line = string.Format(Translator.Reader_Privacy_ProtectionTrackersBlocked, blockedTrackerCount);
+            lines.Add(string.IsNullOrEmpty(hosts) ? line : $"{line} ({hosts})");
+        }
+
+        if (cleanedLinkHosts.Count > 0)
+        {
+            var hosts = FormatProtectionHostList(cleanedLinkHosts
+                .Where(static host => !string.IsNullOrWhiteSpace(host))
+                .GroupBy(static host => host, StringComparer.OrdinalIgnoreCase)
+                .Select(static group => (Host: group.Key, Count: group.Count())));
+            var line = string.Format(Translator.Reader_Privacy_ProtectionLinksCleaned, cleanedLinkHosts.Count);
+            lines.Add(string.IsNullOrEmpty(hosts) ? line : $"{line} ({hosts})");
+        }
+
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    private static string FormatProtectionHostList(IEnumerable<(string Host, int Count)> hosts)
+        => string.Join(", ", hosts.Take(PrivacyHostListLimit).Select(static host => $"{host.Host} ({host.Count})"));
 
     private static bool IsTracker(BlockedRemoteResource resource)
         => resource.IsTracker ||
@@ -526,10 +567,25 @@ public partial class MailRenderingPageViewModel
             items.Add(new(PrivacyMenuAction.ManageRules, Translator.Reader_Privacy_ManageRules, null, WinoIconGlyph.Settings, StartsGroup: items.Count > 0));
         }
 
+        var visibleItems = OperatingSystem.IsWindows()
+            ? items.Where(item => ShouldShowPrivacyMenuItem(item.Action)).ToList()
+            : items;
+
+        if (visibleItems.Count > 0 && visibleItems[0].StartsGroup)
+            visibleItems[0] = visibleItems[0] with { StartsGroup = false };
+
         PrivacyMenuItems.Clear();
 
-        foreach (var item in items)
+        foreach (var item in visibleItems)
             PrivacyMenuItems.Add(item);
+    }
+
+    private bool ShouldShowPrivacyMenuItem(PrivacyMenuAction action)
+    {
+        if (action is PrivacyMenuAction.LoadTrackersOnce or PrivacyMenuAction.ChangeRuleToLoadEverything)
+            return false;
+
+        return action != PrivacyMenuAction.LoadOnce || !string.IsNullOrWhiteSpace(PreferencesService.ImageProxyEndpoints);
     }
 
     [RelayCommand]

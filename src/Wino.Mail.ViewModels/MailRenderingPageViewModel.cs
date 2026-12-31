@@ -219,6 +219,29 @@ public partial class MailRenderingPageViewModel : MailBaseViewModel,
     }
 
     /// <summary>
+    /// Resolves a web link the renderer already resolved, applying the sanitizer when stripping is enabled
+    /// while keeping the original address and adding newly removed parameters to the renderer's count.
+    /// </summary>
+    public ResolvedMailLink ResolveWebLink(Uri address, string? linkText, Uri? originalAddress, int removedTrackingParameterCount)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+
+        var cleanedAddress = address;
+        var removedCount = 0;
+
+        if (ShouldStripLinkTrackingParameters)
+            cleanedAddress = _linkSanitizer.Clean(address, out removedCount);
+
+        var original = originalAddress ?? (ReferenceEquals(cleanedAddress, address) ? null : address);
+
+        return new ResolvedMailLink(
+            cleanedAddress,
+            linkText,
+            removedTrackingParameterCount + removedCount,
+            original);
+    }
+
+    /// <summary>
     /// True when links lose their tracking parameters before they open. A renderer that resolves links itself
     /// reads this, strips accordingly and opens the result with <see cref="OpenLinkAsync(ResolvedMailLink)"/>.
     /// </summary>
@@ -1009,29 +1032,48 @@ public partial class MailRenderingPageViewModel : MailBaseViewModel,
 
         initializedMimeMessageInformation = mimeMessageInformation;
 
+        var cancellationToken = renderCancellationTokenSource.Token;
+        var messageRenderVersion = Interlocked.Increment(ref _messageRenderVersion);
+
         // TODO: Handle S/MIME decryption.
         // initializedMimeMessageInformation.MimeMessage.Body is MultipartSigned
 
         var renderingOptions = PreferencesService.GetRenderingOptions();
         var mailCopy = initializedMailItemViewModel?.MailCopy;
         var isJunk = mailCopy?.AssignedFolder?.RoleInMailbox == SpecialFolderType.Junk;
-        var decision = await ResolveRemoteContentDecisionAsync(mailCopy, message, messagePath, isJunk);
+        var decisionTask = ResolveRemoteContentDecisionAsync(mailCopy, message, messagePath, isJunk);
+        var ownAddressesTask = GetOwnAddressesAsync(mailCopy?.AssignedAccount);
+        await Task.WhenAll(decisionTask, ownAddressesTask);
+        cancellationToken.ThrowIfCancellationRequested();
+        var decision = await decisionTask;
+        var ownAddresses = await ownAddressesTask;
 
         if (transientMode is RemoteContentMode oneTimeMode)
             decision = decision with { EffectiveMode = oneTimeMode };
 
+        if (OperatingSystem.IsWindows())
+        {
+            if (string.IsNullOrWhiteSpace(PreferencesService.ImageProxyEndpoints))
+                decision = decision with { EffectiveMode = RemoteContentMode.BlockAll };
+            else if (decision.EffectiveMode == RemoteContentMode.LoadEverything)
+                decision = decision with { EffectiveMode = RemoteContentMode.BlockTrackers };
+        }
+
         renderingOptions.RemoteContent = decision.EffectiveMode;
 
         // Prepare account contacts info in advance, to avoid UI shifts after clearing collections.
-        var ownAddresses = await GetOwnAddressesAsync(mailCopy?.AssignedAccount);
-        var toAccountContacts = await GetAccountContacts(message.To, ownAddresses);
-        var ccAccountContacts = await GetAccountContacts(message.Cc, ownAddresses);
-        var bccAccountContacts = await GetAccountContacts(message.Bcc, ownAddresses);
+        var toAccountContactsTask = GetAccountContacts(message.To, ownAddresses);
+        var ccAccountContactsTask = GetAccountContacts(message.Cc, ownAddresses);
+        var bccAccountContactsTask = GetAccountContacts(message.Bcc, ownAddresses);
+        await Task.WhenAll(toAccountContactsTask, ccAccountContactsTask, bccAccountContactsTask);
+        cancellationToken.ThrowIfCancellationRequested();
+        var toAccountContacts = await toAccountContactsTask;
+        var ccAccountContacts = await ccAccountContactsTask;
+        var bccAccountContacts = await bccAccountContactsTask;
 
         var messageReader = MessageReader;
-        var cancellationToken = renderCancellationTokenSource.Token;
-        var messageRenderVersion = Interlocked.Increment(ref _messageRenderVersion);
         var (readerParts, isIndexed) = await GetReaderAttachmentPartsAsync(mailCopy, message, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         var indexedMailItem = initializedMailItemViewModel;
         var toDisplay = MailRecipientDisplay.ShowsRecipients(mailCopy)
             ? MailRecipientDisplay.Format(message.To?.Mailboxes.Select(mailbox => ((string)mailbox.Name, (string)mailbox.Address)))
@@ -1039,6 +1081,9 @@ public partial class MailRenderingPageViewModel : MailBaseViewModel,
 
         await ExecuteUIThread(() =>
         {
+            if (cancellationToken.IsCancellationRequested || messageRenderVersion != _messageRenderVersion)
+                return;
+
             if (isIndexed)
                 indexedMailItem?.ApplyIndexedAttachmentCount(readerParts.Parts.Count(static part => !part.IsInline));
 
@@ -1080,10 +1125,18 @@ public partial class MailRenderingPageViewModel : MailBaseViewModel,
             var request = new MailMessageRenderRequest(message, messagePath, renderingOptions, IsReaderViewEnabled);
             MailRenderModel? readerModel = null;
 
-            await ExecuteUIThreadAsync(async () => readerModel = await messageReader.RenderAsync(request, cancellationToken))
-                .ConfigureAwait(false);
+            await ExecuteUIThreadAsync(async () =>
+            {
+                if (cancellationToken.IsCancellationRequested || messageRenderVersion != Volatile.Read(ref _messageRenderVersion))
+                    return;
+
+                readerModel = await messageReader.RenderAsync(request, cancellationToken);
+            }).ConfigureAwait(false);
 
             cancellationToken.ThrowIfCancellationRequested();
+
+            if (messageRenderVersion != Volatile.Read(ref _messageRenderVersion))
+                return;
 
             if (readerModel == null)
                 throw new InvalidOperationException("The message reader returned no render model.");

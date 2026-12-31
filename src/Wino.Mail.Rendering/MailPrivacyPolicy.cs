@@ -25,7 +25,8 @@ public static class MailPrivacyPolicy
         "/track",
         "/trk",
         "/tracking",
-        "/email/open"
+        "/email/open",
+        "/email_open_log_pic"
     ];
 
     private static readonly string[] BlockedElementTags =
