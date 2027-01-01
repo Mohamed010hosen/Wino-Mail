@@ -72,7 +72,8 @@ One app-wide setting, **Sync method**: *Timer-based* or *Relay-based*.
   listener (MAPI notifications, or EWS streaming on the EWS transport) is listening. Covered accounts skip their timer ticks; every other
   account (POP3, IMAP without IDLE, a mailbox in `needs_reauth`/`error`, over the mailbox limit)
   keeps syncing on the user's configured Email interval. While the socket is down for more than
-  30 s, flapping (6 transitions in 10 min starts a 10 min cool-down), or the registration is not
+  30 s, flapping (6 transitions in 10 min start a cool-down lasting up to 10 min,
+  ending early after 30 s of continuous connection), or the registration is not
   `Enabled`, the mode is `RelayFallback` and all accounts sync on the user's intervals; one bounded
   catch-up runs when coverage is lost (if the last sync is older than the interval) and one after
   every socket reconnect that follows a real outage (the relay queues nothing for a desktop while

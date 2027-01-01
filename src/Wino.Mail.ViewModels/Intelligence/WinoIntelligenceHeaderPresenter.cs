@@ -929,10 +929,13 @@ public sealed partial class WinoIntelligenceHeaderPresenter : ObservableObject, 
     {
         _ = _dispatcher.ExecuteOnUIThread(async () =>
         {
-            if (!message.Entitlement.CanAccessSurfaces)
+            if (!message.Entitlement.CanAccessSurfaces && !_intelligenceCoordinator.IsCustomAiConfigured)
             {
                 _intelligenceCoordinator.CancelContext(_intelligenceContext?.ContentKey ?? string.Empty);
-                IsVisible = false;
+                IsSummaryAvailable = false;
+                IsTranslateAvailable = false;
+                IsProcessingAvailable = false;
+                IsVisible = !string.IsNullOrEmpty(VerificationCode);
                 return;
             }
 

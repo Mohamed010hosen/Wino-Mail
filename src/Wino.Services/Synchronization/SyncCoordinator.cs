@@ -36,6 +36,7 @@ public sealed class SyncCoordinator : ISyncCoordinator,
     internal static readonly TimeSpan SocketUpStable = TimeSpan.FromSeconds(15);
     internal static readonly TimeSpan FlapWindow = TimeSpan.FromMinutes(10);
     internal const int FlapThreshold = 6;
+    internal static readonly TimeSpan FlapRecoveryStable = TimeSpan.FromSeconds(30);
     internal static readonly TimeSpan FlapCooldown = TimeSpan.FromMinutes(10);
     internal static readonly TimeSpan RetryThrottle = TimeSpan.FromMinutes(5);
     internal static readonly TimeSpan NetworkDebounce = TimeSpan.FromSeconds(5);
@@ -89,6 +90,7 @@ public sealed class SyncCoordinator : ISyncCoordinator,
     private bool _flapDownRecorded;
     private DateTimeOffset? _socketDownSinceUtc;
     private DateTimeOffset? _cooldownUntilUtc;
+    private DateTimeOffset? _connectedSinceUtc;
     private DateTimeOffset? _lastSuccessfulSyncUtc;
     private bool _networkAvailable = true;
     private ITimer? _graceTimer;
@@ -499,6 +501,9 @@ public sealed class SyncCoordinator : ISyncCoordinator,
             if (connected && !_rawSocketConnected)
             {
                 _rawSocketConnected = true;
+                _connectedSinceUtc = now;
+                if (_cooldownUntilUtc is not null)
+                    ScheduleCooldownCheck(now);
                 // Only the return from a counted outage is a flap; a start after a stop or an owner handover is not.
                 if (_flapDownRecorded)
                     RecordTransition(now);
@@ -518,6 +523,7 @@ public sealed class SyncCoordinator : ISyncCoordinator,
             else if (!connected && _rawSocketConnected)
             {
                 _rawSocketConnected = false;
+                _connectedSinceUtc = null;
                 // Turning relay-based sync off closes the socket too; that is no outage to catch up after.
                 if (_preferences.SyncMethod == SyncMethod.Relay)
                     _socketDownSinceUtc ??= now;
@@ -612,12 +618,29 @@ public sealed class SyncCoordinator : ISyncCoordinator,
         RaiseChanged();
     }
 
+    // A route change can cause several short outages. Require one continuous healthy
+    // connection before leaving fallback early, even if an old timer callback is queued.
+    private bool ScheduleCooldownCheck(DateTimeOffset now)
+    {
+        if (_cooldownUntilUtc is not { } deadline)
+            return false;
+
+        if (_connectedSinceUtc is { } connected && connected + FlapRecoveryStable < deadline)
+            deadline = connected + FlapRecoveryStable;
+
+        if (deadline <= now)
+            return false;
+
+        _cooldownTimer = StartTimer(ref _cooldownTimer, deadline - now, CooldownElapsed);
+        return true;
+    }
+
     private void CooldownElapsed(object? state)
     {
         lock (_gate)
         {
             DisposeTimer(ref _cooldownTimer);
-            if (_disposed)
+            if (_disposed || _cooldownUntilUtc is null || ScheduleCooldownCheck(_timeProvider.GetUtcNow()))
                 return;
             _cooldownUntilUtc = null;
             _socketTransitions.Clear();
@@ -639,7 +662,7 @@ public sealed class SyncCoordinator : ISyncCoordinator,
             return null;
 
         _cooldownUntilUtc = now + FlapCooldown;
-        _cooldownTimer = StartTimer(ref _cooldownTimer, FlapCooldown, CooldownElapsed);
+        ScheduleCooldownCheck(now);
         return $"socket flapped {_socketTransitions.Count} times in {FlapWindow.TotalMinutes:F0} min";
     }
 

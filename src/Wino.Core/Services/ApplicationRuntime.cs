@@ -896,6 +896,8 @@ public sealed class ApplicationRuntime : IApplicationRuntime,
             var rerun = QueueInboxRerun(accountId);
             try
             {
+                // A full rebuild can outlast the caller. Keep the shared pass on the runtime lifetime.
+                source.CancelAfter(InboxRerunWaitLimit);
                 return await rerun.WaitAsync(token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!_lifetime.Token.IsCancellationRequested)
@@ -930,15 +932,13 @@ public sealed class ApplicationRuntime : IApplicationRuntime,
     {
         try
         {
-            using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            wait.CancelAfter(InboxRerunWaitLimit);
+            var interval = InboxRerunPollInterval;
             while (_synchronizationManager.IsAccountSynchronizing(accountId))
-                await Task.Delay(InboxRerunPollInterval, _timeProvider, wait.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            Log.Information("Account {AccountId} is still synchronizing after {Limit}; the queued inbox pass is skipped.", accountId, InboxRerunWaitLimit);
-            return false;
+            {
+                await Task.Delay(interval, _timeProvider, cancellationToken).ConfigureAwait(false);
+                if (interval < TimeSpan.FromSeconds(2))
+                    interval += interval;
+            }
         }
         finally
         {
