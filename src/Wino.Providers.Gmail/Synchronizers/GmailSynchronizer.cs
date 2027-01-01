@@ -1513,6 +1513,7 @@ IGmailChangeProcessor gmailChangeProcessor,
             var syncableFolders = folders
                 .Where(f => f.IsSynchronizationEnabled && f.RemoteFolderId != ServiceConstants.ARCHIVE_LABEL_ID)
                 .OrderByDescending(f => f.SpecialFolderType == SpecialFolderType.Draft || f.RemoteFolderId == ServiceConstants.DRAFT_LABEL_ID)
+                .ThenByDescending(f => f.RemoteFolderId == ServiceConstants.INBOX_LABEL_ID)
                 .ToList();
 
             var totalFolders = syncableFolders.Count;
